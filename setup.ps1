@@ -24,6 +24,11 @@
     PyTorch CUDA wheel index used when -Accelerator is cuda. Defaults to cu124;
     confirm the right one for your driver at https://pytorch.org/get-started/locally/.
 
+.PARAMETER VenvPath
+    Where to create the virtualenv. Defaults to .venv in the repo. If the repo
+    is in a cloud-synced folder (OneDrive/Dropbox), set this to a path outside
+    it (e.g. -VenvPath C:\Users\<you>\venvs\papermill) so the venv isn't synced.
+
 .EXAMPLE
     .\setup.ps1
 .EXAMPLE
@@ -33,12 +38,15 @@
 param(
     [ValidateSet('auto', 'cuda', 'xpu', 'cpu')]
     [string]$Accelerator = 'auto',
-    [string]$CudaIndex = 'https://download.pytorch.org/whl/cu124'
+    [string]$CudaIndex = 'https://download.pytorch.org/whl/cu124',
+    [string]$VenvPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $root   = $PSScriptRoot
-$venv   = Join-Path $root '.venv'
+# Default to an in-tree .venv. If the repo lives in a cloud-synced folder
+# (OneDrive/Dropbox), pass -VenvPath to keep the ~50k-file venv out of sync.
+$venv   = if ($VenvPath) { $VenvPath } else { Join-Path $root '.venv' }
 $venvPy = Join-Path $venv 'Scripts\python.exe'
 
 function Step($m) { Write-Host "`n[setup] $m" -ForegroundColor Cyan }
