@@ -19,6 +19,12 @@ try:
 except ImportError:
     SentenceTransformer = None
     torch = None
+except OSError:
+    # torch is installed but its native libraries failed to load — most often
+    # the Microsoft Visual C++ Redistributable is missing on Windows
+    # (WinError 126). Disable local embeddings; Ollama/OpenAI still work.
+    SentenceTransformer = None
+    torch = None
 
 # ── Local provider (sentence-transformers) ────────────────────────────────
 
@@ -29,7 +35,12 @@ _local_model_name: str = ""
 def _load_local_model():
     global _local_model, _local_model_name
     if SentenceTransformer is None:
-        raise RuntimeError("sentence-transformers not installed. Install it or switch to Ollama/OpenAI embeddings.")
+        raise RuntimeError(
+            "Local embeddings need sentence-transformers and a working PyTorch. "
+            "If PyTorch is installed but fails to load on Windows, install the Microsoft "
+            "Visual C++ Redistributable (winget install --id Microsoft.VCRedist.2015+.x64 -e). "
+            "Otherwise install the dependencies or switch to Ollama/OpenAI embeddings."
+        )
     if _local_model is None or _local_model_name != config.EMBEDDING_MODEL:
         if torch is not None and torch.cuda.is_available():
             device = "cuda"

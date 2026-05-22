@@ -1,23 +1,44 @@
+# PaperMill dependencies — Python 3.11+ (tested through 3.14)
+#
+#   pip install -r requirements.txt
+#
+# ── PyTorch / hardware acceleration ─────────────────────────────────────────
+# The `torch` line below installs the DEFAULT build for your platform:
+#     Linux            → CUDA build (NVIDIA)
+#     Windows / macOS  → CPU build
+# To use a non-default accelerator, install torch + torchvision FIRST from the
+# matching index, then run this file (pip will keep the pre-installed build):
+#     NVIDIA (CUDA):  see https://pytorch.org/get-started/locally/ for the current index
+#     Intel GPU/Arc:  pip install torch torchvision --index-url https://download.pytorch.org/whl/xpu
+#     CPU-only:       pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#
+# Windows: torch needs the MSVC runtime, or it fails to load c10.dll (WinError 126):
+#     winget install --id Microsoft.VCRedist.2015+.x64 -e
+# A GPU (CUDA, Apple MPS, or Intel XPU) is strongly recommended for local
+# embeddings and Florence-2 image ingestion; CPU works but is slow.
+# ────────────────────────────────────────────────────────────────────────────
+
 # LLM providers
 anthropic>=0.52.0
 openai>=1.0.0
 
 # Embeddings & models
 sentence-transformers>=3.1.0
-transformers>=4.40.0,<5
-torch>=2.1.0
-einops>=0.8.0
-timm>=1.0.0  # required by Florence-2 vision backbone for image ingestion
+transformers>=4.40.0,<5      # v5 breaks Jina v3 and Florence-2 (custom trust_remote_code)
+torch>=2.1.0,<3
+torchvision>=0.16.0          # Florence-2 vision stack; must match torch's build/index
+einops>=0.8.0                # required by Jina v3 / Florence-2 custom code
+timm>=1.0.0                  # required by Florence-2 vision backbone for image ingestion
 
 # Vector database
-lancedb>=0.29.0
+lancedb>=0.29.0              # pre-1.0, API churn — use table_names(), not list_tables()
 pyarrow>=15.0.0
-pandas>=2.0.0
+pandas>=2.0.0                # LanceDB result frames (.to_pandas())
 
 # PDF & image processing
 pdfplumber>=0.10.0
 pypdf>=4.0.0
-reportlab>=4.0.0
+reportlab>=4.0.0             # PDF generation (also used by the test suite)
 Pillow>=10.0.0
 
 # Document export

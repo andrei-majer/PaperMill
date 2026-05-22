@@ -5,9 +5,19 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-import torch
 from PIL import Image
-from transformers import AutoProcessor, AutoModelForCausalLM
+
+try:
+    import torch
+    from transformers import AutoProcessor, AutoModelForCausalLM
+except (ImportError, OSError):
+    # torch/transformers unavailable, or torch's native libraries failed to
+    # load (e.g. the Microsoft Visual C++ Redistributable is missing on Windows
+    # -> WinError 126). Image ingestion is disabled but the rest of the app
+    # still runs; _load_florence() raises a clear error if it is actually used.
+    torch = None
+    AutoProcessor = None
+    AutoModelForCausalLM = None
 
 import config
 from config import SCANNER_DRY_RUN
@@ -44,6 +54,13 @@ _florence_processor = None
 def _load_florence():
     """Load Florence-2 model and processor. Cached after first call."""
     global _florence_model, _florence_processor
+    if torch is None:
+        raise RuntimeError(
+            "Image ingestion requires PyTorch (Florence-2), which failed to load. "
+            "On Windows this usually means the Microsoft Visual C++ Redistributable "
+            "is missing — install it with: "
+            "winget install --id Microsoft.VCRedist.2015+.x64 -e"
+        )
     if _florence_model is None:
         if torch.cuda.is_available():
             device = "cuda"

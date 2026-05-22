@@ -121,7 +121,8 @@ python run_cli.py          # CLI mode
 <summary><b>Prerequisites</b></summary>
 
 - Python 3.11+
-- A GPU is **strongly recommended** for local embeddings and Florence-2 image ingestion (CUDA on Windows/Linux, Metal/MPS on Apple Silicon)
+- **Windows only:** the [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) (`winget install --id Microsoft.VCRedist.2015+.x64 -e`) — PyTorch's native libraries require it, or `import torch` fails with `WinError 126`
+- A GPU is **strongly recommended** for local embeddings and Florence-2 image ingestion (CUDA on Windows/Linux, Metal/MPS on Apple Silicon, Intel Arc via the XPU build — see `requirements.txt`)
 - [Ollama](https://ollama.com/) running locally (default LLM provider) — or use a cloud provider (Anthropic, OpenAI, OpenRouter)
 
 </details>
