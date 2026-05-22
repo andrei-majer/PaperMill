@@ -148,6 +148,17 @@ python run_cli.py          # CLI mode
 
 </details>
 
+<details>
+<summary><b>Intel Arc GPU & NPU (Core Ultra / Lunar Lake)</b></summary>
+
+Intel Core Ultra laptops expose two extra accelerators beyond the CPU:
+
+- **Arc iGPU (recommended).** Install the PyTorch XPU build (`pip install torch torchvision --index-url https://download.pytorch.org/whl/xpu`) and PaperMill runs Jina v3 embeddings and Florence-2 on the GPU automatically — `embedder.py` and `image_ingestion.py` select `xpu` when `torch.xpu.is_available()`. The Intel oneAPI / SYCL / MKL runtime ships as bundled pip wheels, so no separate toolkit is needed — just the Intel GPU driver.
+
+- **NPU ("AI Boost").** Reachable only through [OpenVINO](https://docs.openvino.ai/) — PyTorch has no NPU backend. It can run **standard embedding encoders** (BGE / MiniLM / E5) via `optimum-intel` with *static* input shapes, but **not the default Jina v3**: its custom `trust_remote_code` architecture won't export to OpenVINO IR. In testing the **Arc iGPU was ~2.4× faster than the NPU** for embeddings (~1.2 ms vs ~2.8 ms/embed), so the XPU build is the better default; the NPU mainly helps for low-power or offloaded inference. It is **not wired in by default** — using it means switching to a standard embedding model and re-ingesting your sources.
+
+</details>
+
 ---
 
 ## 📖 Usage
