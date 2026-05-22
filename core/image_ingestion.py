@@ -47,6 +47,8 @@ def _load_florence():
     if _florence_model is None:
         if torch.cuda.is_available():
             device = "cuda"
+        elif hasattr(torch, "xpu") and torch.xpu.is_available():
+            device = "xpu"  # Intel GPU (Arc) via torch XPU backend
         elif torch.backends.mps.is_available():
             device = "mps"
         else:

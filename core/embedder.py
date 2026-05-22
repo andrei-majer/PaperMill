@@ -33,6 +33,8 @@ def _load_local_model():
     if _local_model is None or _local_model_name != config.EMBEDDING_MODEL:
         if torch is not None and torch.cuda.is_available():
             device = "cuda"
+        elif torch is not None and hasattr(torch, "xpu") and torch.xpu.is_available():
+            device = "xpu"  # Intel GPU (Arc) via torch XPU backend
         elif torch is not None and torch.backends.mps.is_available():
             device = "mps"
         else:
