@@ -1,0 +1,144 @@
+# interfaces/api/routers/writing.py
+from fastapi import APIRouter, Depends, Request, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+from interfaces.api.deps import require_token
+from interfaces.api.streaming import stream_tokens
+
+router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+
+
+class SectionIn(BaseModel):
+    text: str
+
+
+class DraftIn(BaseModel):
+    section_id: str
+    instructions: str = ""
+
+
+@router.get("/sections")
+async def sections():
+    from core.paper_structure import list_sections_status
+    return await run_in_threadpool(list_sections_status)
+
+
+@router.get("/sections/{section_id}")
+async def get_section(section_id: str):
+    from core.paper_structure import load_section
+    sec = await run_in_threadpool(load_section, section_id)
+    if sec is None:
+        raise HTTPException(status_code=404, detail="No such section draft")
+    return sec
+
+
+@router.put("/sections/{section_id}")
+async def put_section(section_id: str, body: SectionIn):
+    from core.paper_structure import save_section, get_section_title
+    title = await run_in_threadpool(get_section_title, section_id)
+    await run_in_threadpool(save_section, section_id, title, body.text, "draft")
+    return {"saved": section_id}
+
+
+@router.get("/outline")
+async def outline():
+    from core.paper_structure import _load_outline
+    return [{"id": sid, "title": t, "words": w} for sid, t, w in await run_in_threadpool(_load_outline)]
+
+
+def _retrieve_for(section_or_query: str):
+    from core.retrieval import search
+    return search(section_or_query)
+
+
+def _build_draft_iter(section_id: str, instructions: str):
+    """Return (token_iter, on_done) for streaming a section draft.
+
+    Mirrors generation.draft_section but streams, then saves on done.
+    """
+    from core.generation import _get_model, _generate_stream, get_prompt, format_chunks_as_context
+    from core.paper_structure import get_section_title, get_section_target_words, save_section
+    from core.bibliography import format_refs_for_prompt
+    title = get_section_title(section_id)
+    chunks = _retrieve_for(title)
+    prompt = get_prompt("section_draft_template").format(
+        section_name=title, section_id=section_id,
+        instructions=instructions or "Write a comprehensive, well-structured section.",
+        context=format_chunks_as_context(chunks) if chunks else "No reference material available.",
+        bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
+        target_length=get_section_target_words(section_id),
+    )
+    acc = []
+
+    def gen():
+        for piece in _generate_stream(_get_model("draft"), get_prompt("system_prompt"),
+                                      [{"role": "user", "content": prompt}], max_tokens=8192):
+            acc.append(piece)
+            yield piece
+
+    def on_done():
+        text = "".join(acc)
+        save_section(section_id, title, text, status="draft")
+        return {"text": text, "section_id": section_id}
+
+    return gen(), on_done
+
+
+@router.post("/draft")
+async def draft(body: DraftIn, request: Request):
+    token_iter, on_done = _build_draft_iter(body.section_id, body.instructions)
+    return stream_tokens(token_iter, on_done, request)
+
+
+@router.post("/rewrite")
+async def rewrite(body: DraftIn, request: Request):
+    from core.generation import _get_model, _generate_stream, get_prompt
+    from core.paper_structure import get_section_title, load_section, save_section
+    from core.bibliography import format_refs_for_prompt
+    sec = load_section(body.section_id)
+    if not sec:
+        raise HTTPException(status_code=404, detail="No draft to rewrite")
+    title = get_section_title(body.section_id)
+    prompt = get_prompt("rewrite_template").format(
+        section_name=title, section_id=body.section_id,
+        instructions=body.instructions or "Improve clarity, flow, and academic rigour.",
+        current_text=sec["text"],
+        context="No additional reference material.",
+        bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
+    )
+    acc = []
+
+    def gen():
+        for piece in _generate_stream(_get_model("polish"), get_prompt("system_prompt"),
+                                      [{"role": "user", "content": prompt}], max_tokens=8192):
+            acc.append(piece)
+            yield piece
+
+    def on_done():
+        text = "".join(acc)
+        save_section(body.section_id, title, text, status="review")
+        return {"text": text, "section_id": body.section_id}
+
+    return stream_tokens(gen(), on_done, request)
+
+
+class VersionIn(BaseModel):
+    label: str = ""
+
+
+@router.get("/versions")
+async def versions():
+    from core.versioning import list_versions
+    return await run_in_threadpool(list_versions)
+
+
+@router.post("/versions")
+async def make_version(body: VersionIn):
+    from core.versioning import save_version
+    return await run_in_threadpool(save_version, body.label)
+
+
+@router.get("/versions/diff")
+async def version_diff(a: int, b: int):
+    from core.versioning import compare_versions
+    return {"diff": await run_in_threadpool(compare_versions, a, b)}

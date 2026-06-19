@@ -53,3 +53,6 @@ def _include_routers(app: FastAPI) -> None:
 
     from interfaces.api.routers.retrieval import router as retrieval_router
     app.include_router(retrieval_router)
+
+    from interfaces.api.routers.writing import router as writing_router
+    app.include_router(writing_router)
