@@ -131,7 +131,7 @@ CLAUDE_POLISH_MODEL = "claude-opus-4-7"
 # ── Ollama ────────────────────────────────────────────────────────────────
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_DRAFT_MODEL = os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest")
-OLLAMA_POLISH_MODEL = os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:e4b")
+OLLAMA_POLISH_MODEL = os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b")
 
 # ── LM Studio ─────────────────────────────────────────────────────────────
 LMSTUDIO_URL = os.environ.get("LMSTUDIO_URL", "http://localhost:1234/v1")
