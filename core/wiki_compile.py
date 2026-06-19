@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 from pathlib import Path
 
 import config
@@ -78,7 +79,6 @@ def extract_doc(pdf_name: str) -> dict | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    import os
     os.replace(tmp, path)
     return result
 
@@ -116,3 +116,134 @@ def canonicalize(manifest: dict, extraction: dict) -> dict:
             item["canonical_slug"] = slug
             out[kind][slug] = item.get("name", "")
     return out
+
+
+_SOURCE_CAP = 20
+
+
+def _write_page(path: Path, title: str, body: str, provenance: list[dict]) -> None:
+    lines = [f"# {title}", "", body.strip(), "", "## Sources", ""]
+    for p in provenance:
+        pages = p.get("pages", [])
+        rng = f"pp. {min(pages)}-{max(pages)}" if pages else ""
+        lines.append(f"- [[doc:{p['source_pdf']}]] {rng}")
+        if p.get("snippet"):
+            lines.append(f"  > {p['snippet']}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".md.tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _format_claims(items: list[dict]) -> str:
+    return "\n".join(
+        f"- ({it['_pdf']}, pp. {it.get('pages', [])}) {it.get('claim') or it.get('mention', '')} "
+        f"— snippet: {it.get('snippet', '')}"
+        for it in items[:_SOURCE_CAP]
+    )
+
+
+def _provenance(items: list[dict]) -> list[dict]:
+    return [{"source_pdf": it["_pdf"], "pages": it.get("pages", []), "snippet": it.get("snippet", "")}
+            for it in items]
+
+
+def build_wiki(only_slugs: set[str] | None = None) -> dict:
+    manifest = wm.load_manifest()
+    extractions = []
+    for f in sorted(config.WIKI_EXTRACTIONS_DIR.glob("*_extract.json")):
+        try:
+            extractions.append(json.loads(f.read_text(encoding="utf-8")))
+        except Exception as e:
+            logger.warning("Skipping unreadable extraction %s: %s", f.name, e)
+
+    groups = {"concepts": {}, "entities": {}}
+    contradiction_items = {}
+    for ex in extractions:
+        pdf = ex["pdf_name"]
+        canonicalize(manifest, ex)
+        wm.set_doc_contributions(
+            manifest, pdf,
+            [c["canonical_slug"] for c in ex.get("concepts", [])],
+            [e["canonical_slug"] for e in ex.get("entities", [])],
+        )
+        for kind in ("concepts", "entities"):
+            for it in ex.get(kind, []):
+                it = {**it, "_pdf": pdf}
+                groups[kind].setdefault(it["canonical_slug"], []).append(it)
+        for c in ex.get("contradiction_candidates", []):
+            contradiction_items.setdefault(wm.slugify(c.get("raw_slug", "")), []).append({**c, "_pdf": pdf})
+
+    written = 0
+    skipped = 0
+    rules_version = load_rules_version()
+    all_titles = {**{s: e["canonical_name"] for s, e in manifest["concepts"].items()},
+                  **{s: e["canonical_name"] for s, e in manifest["entities"].items()}}
+    related_list = ", ".join(f"[[{s}]]" for s in list(all_titles)[:30])
+
+    page_dirs = {"concepts": config.WIKI_CONCEPTS_DIR, "entities": config.WIKI_ENTITIES_DIR}
+    page_prompts = {"concepts": prompts.WIKI_CONCEPT_PAGE_PROMPT, "entities": prompts.WIKI_ENTITY_PAGE_PROMPT}
+
+    for kind in ("concepts", "entities"):
+        for slug, items in groups[kind].items():
+            if only_slugs is not None and slug not in only_slugs:
+                continue
+            distinct_docs = {it["_pdf"] for it in items}
+            if len(distinct_docs) < config.WIKI_MIN_SOURCES:
+                skipped += 1
+                continue
+            name = manifest[kind].get(slug, {}).get("canonical_name") or items[0].get("name", slug)
+            fmt = {"name": name, "claims": _format_claims(items), "related": related_list}
+            if kind == "entities":
+                fmt["etype"] = items[0].get("type", "")
+            body, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
+                                "You write knowledge-base pages. Use only provided claims.",
+                                [{"role": "user", "content": page_prompts[kind].format(**fmt)}],
+                                max_tokens=2048)
+            _write_page(page_dirs[kind] / f"{slug}.md", name, body, _provenance(items))
+            manifest["pages"][f"{kind}/{slug}"] = {
+                "title": name, "kind": kind,
+                "sources": sorted(distinct_docs), "rules_version": rules_version,
+            }
+            written += 1
+
+    # Per-doc summary pages (always written; no min-source rule)
+    for ex in extractions:
+        pdf = ex["pdf_name"]
+        if only_slugs is not None and f"doc/{pdf}" not in only_slugs:
+            continue
+        _write_page(config.WIKI_DOCS_DIR / f"{pdf}.md", pdf, ex.get("summary", ""), [])
+
+    _build_contradictions(contradiction_items, manifest)
+    wm.save_manifest(manifest)
+    return {"pages_written": written, "skipped_min_sources": skipped}
+
+
+def _build_contradictions(items_by_slug: dict, manifest: dict) -> None:
+    pairs = []
+    for slug, items in items_by_slug.items():
+        docs = {it["_pdf"] for it in items}
+        if len(docs) < 2:
+            continue
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                if items[i]["_pdf"] != items[j]["_pdf"]:
+                    pairs.append((slug, items[i], items[j]))
+    if not pairs:
+        return
+    listing = "\n".join(
+        f"- concept {s}: A=({a['_pdf']}) \"{a.get('stance','')}\" vs B=({b['_pdf']}) \"{b.get('stance','')}\""
+        for s, a, b in pairs[:_SOURCE_CAP]
+    )
+    text, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
+                        "You detect genuine contradictions. Return only valid JSON.",
+                        [{"role": "user", "content": prompts.WIKI_CONTRADICTION_PROMPT.format(pairs=listing)}],
+                        max_tokens=1024)
+    parsed = _parse_json(text) or {}
+    lines = ["# Contradictions", ""]
+    for c in parsed.get("conflicts", []):
+        lines.append(f"- **{c.get('concept','')}**: {c.get('summary','')} "
+                     f"([[doc:{c.get('a_doc','')}]] vs [[doc:{c.get('b_doc','')}]])")
+    tmp = config.WIKI_CONTRADICTIONS_PATH.with_suffix(".md.tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, config.WIKI_CONTRADICTIONS_PATH)
