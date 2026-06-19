@@ -20,7 +20,7 @@ def stream_tokens(token_iter: Iterator[str], on_done: Callable[[], dict], reques
     disconnects, stops consuming the iterator.
     """
     queue: asyncio.Queue = asyncio.Queue()
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     SENTINEL = object()
 
     def worker():
