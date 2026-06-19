@@ -65,3 +65,6 @@ def _include_routers(app: FastAPI) -> None:
 
     from interfaces.api.routers.bibliography import router as bibliography_router
     app.include_router(bibliography_router)
+
+    from interfaces.api.routers.scanner import router as scanner_router
+    app.include_router(scanner_router)
