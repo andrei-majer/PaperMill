@@ -216,6 +216,106 @@ Guidelines:
 Return ONLY valid JSON, no markdown fences, no explanation.
 """
 
+# ── Compiled Wiki Prompts ──────────────────────────────────────────────────
+
+WIKI_EXTRACTION_PROMPT = """\
+You are building a knowledge base from an academic document named "{pdf_name}".
+
+**Document content (with page markers):**
+{pages_text}
+
+**Instructions:**
+Extract the key knowledge as JSON. Use ONLY information present in the text above; do not
+add outside knowledge. For every item include a VERBATIM snippet copied exactly from the text
+and the page number(s) it appears on.
+
+Return ONLY this JSON object, no markdown fences:
+{{
+  "concepts": [
+    {{"name": "concept name", "raw_slug": "concept-name",
+      "claim": "what this document says about it",
+      "snippet": "verbatim text from the document", "pages": [N]}}
+  ],
+  "entities": [
+    {{"name": "entity name", "type": "method|dataset|author|tool|model",
+      "raw_slug": "entity-name", "mention": "how it is used here",
+      "snippet": "verbatim text", "pages": [N]}}
+  ],
+  "summary": "a 3-6 sentence structured summary of the document in markdown",
+  "contradiction_candidates": [
+    {{"raw_slug": "concept-name", "stance": "the claim/position taken",
+      "snippet": "verbatim text", "pages": [N]}}
+  ]
+}}
+
+Drop any item for which you cannot provide a verbatim snippet. Return ONLY valid JSON.
+"""
+
+WIKI_CANONICALIZE_PROMPT = """\
+You are deduplicating knowledge-base page names.
+
+**Candidate ({kind}):** {candidate}
+
+**Existing canonical pages:**
+{existing}
+
+**Instructions:**
+Decide whether the candidate refers to the SAME thing as one of the existing pages
+(synonyms, abbreviations, or spelling variants count as the same).
+
+Return ONLY this JSON object, no markdown fences:
+{{"match": "<canonical_slug of the match, or the string NEW if none>"}}
+"""
+
+WIKI_CONCEPT_PAGE_PROMPT = """\
+You are writing a wiki page for the concept "{name}" by synthesizing what multiple sources say.
+
+**Claims from sources (each has a verbatim snippet, source, and pages):**
+{claims}
+
+**Related pages you may link to:** {related}
+
+**Instructions:**
+- Synthesize ONLY from the claims above. Do not add outside knowledge.
+- Group by theme, not by source.
+- Link related concepts/entities inline using [[wikilink]] syntax from the related list.
+- Do NOT invent citations; the Sources section is supplied separately by the system.
+
+Return the page body in Markdown (no top-level # heading; start at prose or ## subheadings).
+"""
+
+WIKI_ENTITY_PAGE_PROMPT = """\
+You are writing a wiki page for the entity "{name}" (type: {etype}).
+
+**Mentions from sources (each has a verbatim snippet, source, and pages):**
+{claims}
+
+**Related pages you may link to:** {related}
+
+**Instructions:**
+- Aggregate ONLY from the mentions above. Do not add outside knowledge.
+- Describe what the entity is and how the corpus uses it.
+- Link related pages inline using [[wikilink]] syntax from the related list.
+
+Return the page body in Markdown (no top-level # heading).
+"""
+
+WIKI_CONTRADICTION_PROMPT = """\
+You are identifying genuine disagreements between sources.
+
+**Candidate stance pairs (same concept, different documents):**
+{pairs}
+
+**Instructions:**
+For each pair, decide whether the two stances genuinely CONFLICT (not merely differ in focus).
+
+Return ONLY this JSON object, no markdown fences:
+{{"conflicts": [
+  {{"concept": "concept name", "summary": "one sentence describing the disagreement",
+    "a_doc": "...", "b_doc": "..."}}
+]}}
+"""
+
 # ── Prompt name → default value mapping ───────────────────────────────────
 _PROMPT_DEFAULTS: dict[str, str] = {
     "system_prompt": SYSTEM_PROMPT,
