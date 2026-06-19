@@ -1,0 +1,24 @@
+from fastapi.testclient import TestClient
+import config
+from interfaces.api.app import create_app
+
+H = {"X-API-Token": "t0ken"}
+
+
+def _client(monkeypatch):
+    monkeypatch.setattr(config, "API_TOKEN", "t0ken")
+    return TestClient(create_app())
+
+
+def test_retrieve_routes_mode(monkeypatch):
+    from core import tree_retrieval
+    monkeypatch.setattr(tree_retrieval, "tree_search", lambda q, source_filter=None: [{"text": "x", "source_pdf": "a.pdf", "page_start": 1, "page_end": 1, "section_hint": "", "chunk_index": 0}])
+    c = _client(monkeypatch)
+    r = c.post("/api/retrieve", json={"query": "q", "mode": "tree"}, headers=H)
+    assert r.status_code == 200 and r.json()[0]["source_pdf"] == "a.pdf"
+
+
+def test_unknown_mode_422(monkeypatch):
+    c = _client(monkeypatch)
+    r = c.post("/api/retrieve", json={"query": "q", "mode": "bogus"}, headers=H)
+    assert r.status_code == 422
