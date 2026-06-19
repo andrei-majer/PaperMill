@@ -32,6 +32,9 @@ from core.tree_index import (
     estimate_llm_calls, list_tree_indexed_sources,
 )
 from core.tree_retrieval import tree_search
+from core.wiki_retrieval import wiki_search
+from core import wiki_compile
+from core import wiki_manifest
 from core.docexport import export_full_paper, export_section
 from core.versioning import save_version, list_versions, delete_version
 from core.bibliography import add_reference, remove_reference, list_references, format_apa
@@ -457,6 +460,8 @@ with st.sidebar:
                     with st.spinner(f"Drafting {selected['title']}..."):
                         if st.session_state.retrieval_mode == "tree":
                             chunks = tree_search(selected["title"])
+                        elif st.session_state.retrieval_mode == "wiki":
+                            chunks = wiki_search(selected["title"])
                         else:
                             chunks = search(selected["title"], top_k=12)
                         text, stats = draft_section(selected["id"], chunks)
@@ -471,6 +476,8 @@ with st.sidebar:
                 with st.spinner(f"Drafting {selected['title']}..."):
                     if st.session_state.retrieval_mode == "tree":
                         chunks = tree_search(selected["title"])
+                    elif st.session_state.retrieval_mode == "wiki":
+                        chunks = wiki_search(selected["title"])
                     else:
                         chunks = search(selected["title"], top_k=12)
                     text, stats = draft_section(selected["id"], chunks)
@@ -493,6 +500,8 @@ with st.sidebar:
                 with st.spinner(f"Rewriting with {config.POLISH_MODEL}..."):
                     if st.session_state.retrieval_mode == "tree":
                         chunks = tree_search(selected["title"])
+                    elif st.session_state.retrieval_mode == "wiki":
+                        chunks = wiki_search(selected["title"])
                     else:
                         chunks = search(selected["title"], top_k=8)
                     text, stats = rewrite_section(selected["id"], chunks=chunks)
@@ -806,6 +815,26 @@ with st.sidebar:
     else:
         st.caption("No sources ingested yet.")
 
+    # ━━ Knowledge Wiki ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    with st.expander("📚 Knowledge Wiki"):
+        _manifest = wiki_manifest.load_manifest()
+        _pages = _manifest.get("pages", {})
+        st.caption(f"{len(_pages)} compiled page(s).")
+        _est = wiki_compile.estimate_wiki_calls(None)
+        if st.button(f"Compile / Refresh Wiki (~{_est} LLM calls)", key="wiki_compile_btn"):
+            with st.spinner("Compiling wiki…"):
+                _stats = wiki_compile.build_wiki()
+            st.success(f"{_stats['pages_written']} page(s) written, "
+                       f"{_stats['skipped_min_sources']} skipped (min-sources).")
+            st.rerun()
+        if _pages:
+            _sel = st.selectbox("Browse page", sorted(_pages), key="wiki_browse")
+            if _sel:
+                from core.wiki_retrieval import _page_path
+                _p = _page_path(_sel)
+                if _p.exists():
+                    st.markdown(_p.read_text(encoding="utf-8"))
+
     # ━━ Content Scanner ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     st.subheader("Content Scanner")
 
@@ -1016,17 +1045,18 @@ with tab_chat:
     _ch_col1.markdown("### Research Chat")
     _ch_col1.caption("Ask questions about your reference materials.")
     _tree_sources = list_tree_indexed_sources()
-    _mode_options = ["Vector Search", "Tree Search"]
-    _mode_idx = 1 if st.session_state.retrieval_mode == "tree" else 0
+    _mode_options = ["Vector Search", "Tree Search", "Wiki Search"]
+    _mode_map = {"vector": 0, "tree": 1, "wiki": 2}
+    _mode_idx = _mode_map.get(st.session_state.retrieval_mode, 0)
     _sel_mode = _ch_col2.selectbox(
-        "Retrieval",
+        "Retrieval mode",
         _mode_options,
         index=_mode_idx,
         key="retrieval_mode_select",
-        disabled=len(_tree_sources) == 0,
-        help="Tree Search requires tree-indexed documents" if not _tree_sources else None,
+        help="Wiki Search uses the compiled knowledge wiki; citations resolve to source PDFs",
     )
-    st.session_state.retrieval_mode = "tree" if _sel_mode == "Tree Search" else "vector"
+    st.session_state.retrieval_mode = {"Vector Search": "vector", "Tree Search": "tree",
+                                       "Wiki Search": "wiki"}[_sel_mode]
     if _ch_col3.button("Clear", key="clear_history_btn"):
         st.session_state.messages = []
         st.session_state.chat_history = []
@@ -1052,6 +1082,8 @@ with tab_chat:
             with st.spinner("Searching references and generating response..."):
                 if st.session_state.retrieval_mode == "tree":
                     chunks = tree_search(prompt)
+                elif st.session_state.retrieval_mode == "wiki":
+                    chunks = wiki_search(prompt)
                 else:
                     chunks = search(prompt, top_k=8)
                 response_text, stats, input_warnings = chat(prompt, chunks, st.session_state.chat_history)
