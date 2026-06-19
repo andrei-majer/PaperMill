@@ -56,3 +56,6 @@ def _include_routers(app: FastAPI) -> None:
 
     from interfaces.api.routers.writing import router as writing_router
     app.include_router(writing_router)
+
+    from interfaces.api.routers.chat import router as chat_router
+    app.include_router(chat_router)
