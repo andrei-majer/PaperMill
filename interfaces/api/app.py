@@ -44,3 +44,6 @@ def _include_routers(app: FastAPI) -> None:
     async def _settings_probe():
         return {"probe": True}
     app.include_router(probe)
+
+    from interfaces.api.jobs import router as jobs_router
+    app.include_router(jobs_router)
