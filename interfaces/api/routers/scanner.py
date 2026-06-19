@@ -44,7 +44,7 @@ async def allow_remove(file_hash: str = Query(...)):
 
 @router.get("/quarantine")
 async def quarantine():
-    return [p.name for p in config.QUARANTINE_DIR.glob("*") if p.is_file()]
+    return await run_in_threadpool(lambda: [p.name for p in config.QUARANTINE_DIR.glob("*") if p.is_file()])
 
 
 @router.post("/quarantine/release")

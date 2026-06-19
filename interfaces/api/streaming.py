@@ -43,7 +43,12 @@ def stream_tokens(token_iter: Iterator[str], on_done: Callable[[], dict], reques
             if kind == "token":
                 yield sse_event("token", {"t": payload})
             elif kind == "done":
-                yield sse_event("done", on_done())
+                try:
+                    payload = on_done()
+                except Exception as e:  # noqa: BLE001 — surfaced as an SSE error frame
+                    yield sse_event("error", {"message": str(e)})
+                    break
+                yield sse_event("done", payload)
             elif kind == "error":
                 yield sse_event("error", {"message": payload})
 
