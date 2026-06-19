@@ -13,6 +13,13 @@ SECTIONS_DIR = PROJECT_ROOT / "paper_sections"
 MANIFEST_PATH = VERSIONS_DIR / "manifest.json"
 CHAT_HISTORY_PATH = DATA_DIR / "chat_history.json"
 TREE_INDEX_DIR = DATA_DIR / "tree_indexes"
+WIKI_DIR = DATA_DIR / "wiki"
+WIKI_EXTRACTIONS_DIR = WIKI_DIR / "_extractions"
+WIKI_CONCEPTS_DIR = WIKI_DIR / "concepts"
+WIKI_ENTITIES_DIR = WIKI_DIR / "entities"
+WIKI_DOCS_DIR = WIKI_DIR / "docs"
+WIKI_MANIFEST_PATH = WIKI_DIR / "manifest.json"
+WIKI_CONTRADICTIONS_PATH = WIKI_DIR / "contradictions.md"
 
 # ── User Settings (persisted) ─────────────────────────────────────────────
 SETTINGS_PATH = DATA_DIR / "settings.json"
@@ -48,6 +55,7 @@ def _reload_settings() -> None:
     global DOCX_LINE_SPACING, DOCX_MARGIN_INCHES
     global EMBEDDING_PROVIDER, EMBEDDING_MODEL, EMBEDDING_DIM, EMBEDDING_API_KEY, LAST_EMBEDDING_MODEL
     global LLM_PROVIDER, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+    global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
     _user_settings = _load_settings()
     PAPER_TITLE = _user_settings.get(
         "paper_title",
@@ -69,6 +77,9 @@ def _reload_settings() -> None:
     ANTHROPIC_API_KEY = _user_settings.get("anthropic_api_key", os.environ.get("ANTHROPIC_API_KEY", ""))
     OPENAI_API_KEY = _user_settings.get("openai_api_key", os.environ.get("OPENAI_API_KEY", ""))
     OPENROUTER_API_KEY = _user_settings.get("openrouter_api_key", os.environ.get("OPENROUTER_API_KEY", ""))
+    WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
+    WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
+    WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
 
 
 # ── Paper ─────────────────────────────────────────────────────────────────
@@ -81,7 +92,8 @@ PAPER_TITLE = _user_settings.get(
 )
 
 # Ensure directories exist
-for d in (PDF_DIR, LANCEDB_DIR, VERSIONS_DIR, SECTIONS_DIR, TREE_INDEX_DIR):
+for d in (PDF_DIR, LANCEDB_DIR, VERSIONS_DIR, SECTIONS_DIR, TREE_INDEX_DIR,
+          WIKI_DIR, WIKI_EXTRACTIONS_DIR, WIKI_CONCEPTS_DIR, WIKI_ENTITIES_DIR, WIKI_DOCS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 # ── LanceDB ────────────────────────────────────────────────────────────────
@@ -101,6 +113,11 @@ CHUNK_OVERLAP_TOKENS = 200
 
 # ── Retrieval ─────────────────────────────────────────────────────────────
 DEFAULT_TOP_K = 8
+
+# ── Compiled Wiki ─────────────────────────────────────────────────────────
+WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
+WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
+WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
 
 # ── LLM Provider ─────────────────────────────────────────────────────────
 # "ollama", "lmstudio", "claude", "openai", or "openrouter"

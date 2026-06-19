@@ -87,6 +87,9 @@ Commands:
   /tree-build <name>     Build tree index for a source (on-demand)
   /tree-delete <name>    Delete tree index for a source
   /tree-sources          List sources with tree indexes
+  /wiki compile [--full|<pdf>]  Compile wiki (full build or update one PDF)
+  /wiki list             List compiled wiki pages
+  /wiki show <kind/slug> Print a wiki page
   /mode [vector|tree]    Show or set retrieval mode
   /clear-history         Clear chat history (file + in-memory)
   /help                  Show this help
@@ -452,6 +455,44 @@ def cmd_tree_sources():
         print(f"  - {s}")
 
 
+def cmd_wiki_compile(args: str):
+    from core import wiki_compile
+    arg = args.strip()
+    if arg and arg != "--full":
+        stats = wiki_compile.incremental_update(arg)
+        print(f"Wiki updated for {arg}: {stats['pages_written']} page(s) written, "
+              f"{stats['skipped_min_sources']} skipped (min-sources).")
+        return
+    stats = wiki_compile.compile_all()
+    print(f"Wiki compiled: extracted {stats.get('docs_extracted', 0)} doc(s), "
+          f"{stats['pages_written']} page(s) written, "
+          f"{stats['skipped_min_sources']} skipped (min-sources).")
+
+
+def cmd_wiki_list():
+    from core import wiki_manifest as wm
+    manifest = wm.load_manifest()
+    pages = manifest.get("pages", {})
+    if not pages:
+        print("No wiki pages compiled yet. Run: wiki compile")
+        return
+    for key, meta in sorted(pages.items()):
+        print(f"  {key:40s} {meta.get('title', '')} ({len(meta.get('sources', []))} sources)")
+
+
+def cmd_wiki_show(args: str):
+    from core import wiki_retrieval
+    key = args.strip()
+    if not key:
+        print("Usage: wiki show <kind/slug>")
+        return
+    path = wiki_retrieval._page_path(key)
+    if not path.exists():
+        print(f"No such page: {key}")
+        return
+    print(path.read_text(encoding="utf-8"))
+
+
 def cmd_mode(args: str):
     """Show or set retrieval mode."""
     global _retrieval_mode
@@ -565,6 +606,18 @@ def run():
                 cmd_tree_delete(args)
             elif cmd == "/tree-sources":
                 cmd_tree_sources()
+            elif cmd == "/wiki":
+                sub_parts = args.split(None, 1)
+                sub = sub_parts[0].lower() if sub_parts else ""
+                sub_args = sub_parts[1] if len(sub_parts) > 1 else ""
+                if sub == "compile":
+                    cmd_wiki_compile(sub_args)
+                elif sub == "list":
+                    cmd_wiki_list()
+                elif sub == "show":
+                    cmd_wiki_show(sub_args)
+                else:
+                    print("Usage: /wiki compile [--full|<pdf>] | /wiki list | /wiki show <kind/slug>")
             elif cmd == "/mode":
                 cmd_mode(args)
             elif cmd == "/clear-history":
