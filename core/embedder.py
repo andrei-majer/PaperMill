@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 import urllib.request
 import urllib.error
 
@@ -30,6 +31,7 @@ except OSError:
 
 _local_model = None
 _local_model_name: str = ""
+_model_lock = threading.Lock()
 
 
 def _load_local_model():
@@ -41,20 +43,21 @@ def _load_local_model():
             "Visual C++ Redistributable (winget install --id Microsoft.VCRedist.2015+.x64 -e). "
             "Otherwise install the dependencies or switch to Ollama/OpenAI embeddings."
         )
-    if _local_model is None or _local_model_name != config.EMBEDDING_MODEL:
-        if torch is not None and torch.cuda.is_available():
-            device = "cuda"
-        elif torch is not None and hasattr(torch, "xpu") and torch.xpu.is_available():
-            device = "xpu"  # Intel GPU (Arc) via torch XPU backend
-        elif torch is not None and torch.backends.mps.is_available():
-            device = "mps"
-        else:
-            device = "cpu"
-        kwargs = {"device": device}
-        if "jina" in config.EMBEDDING_MODEL.lower():
-            kwargs["trust_remote_code"] = True
-        _local_model = SentenceTransformer(config.EMBEDDING_MODEL, **kwargs)
-        _local_model_name = config.EMBEDDING_MODEL
+    with _model_lock:
+        if _local_model is None or _local_model_name != config.EMBEDDING_MODEL:
+            if torch is not None and torch.cuda.is_available():
+                device = "cuda"
+            elif torch is not None and hasattr(torch, "xpu") and torch.xpu.is_available():
+                device = "xpu"  # Intel GPU (Arc) via torch XPU backend
+            elif torch is not None and torch.backends.mps.is_available():
+                device = "mps"
+            else:
+                device = "cpu"
+            kwargs = {"device": device}
+            if "jina" in config.EMBEDDING_MODEL.lower():
+                kwargs["trust_remote_code"] = True
+            _local_model = SentenceTransformer(config.EMBEDDING_MODEL, **kwargs)
+            _local_model_name = config.EMBEDDING_MODEL
     return _local_model
 
 

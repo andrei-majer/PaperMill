@@ -1,10 +1,12 @@
 import logging
 from pathlib import Path
-from fastapi import FastAPI, Depends, APIRouter
+from fastapi import FastAPI, Depends, APIRouter, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import config
 from interfaces.api.deps import require_token
+from core.scanner import ContentBlockedError
 
 logger = logging.getLogger(__name__)
 _SPA_DIR = Path(__file__).resolve().parent.parent / "spa"
@@ -26,6 +28,18 @@ def create_app() -> FastAPI:
         import secrets as _s
         ok = bool(config.API_TOKEN) and _s.compare_digest(body.token, config.API_TOKEN)
         return {"ok": ok}
+
+    @app.exception_handler(ContentBlockedError)
+    async def _blocked(request: Request, exc: ContentBlockedError):
+        return JSONResponse(status_code=422, content={"detail": str(exc), "report": str(getattr(exc, "report_path", ""))})
+
+    @app.exception_handler(ValueError)
+    async def _badvalue(request: Request, exc: ValueError):
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.exception_handler(RuntimeError)
+    async def _provider(request: Request, exc: RuntimeError):
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     # Routers (added in later tasks) are included here, each with dependencies=[Depends(require_token)].
     _include_routers(app)
