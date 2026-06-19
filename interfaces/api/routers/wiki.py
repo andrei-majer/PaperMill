@@ -43,8 +43,11 @@ async def estimate():
 
 @router.get("/pages/{kind}/{slug}")
 async def page(kind: str, slug: str):
-    from core.wiki_retrieval import _page_path
-    p = _page_path(f"{kind}/{slug}")
+    import config
+    from interfaces.api.safety import safe_page_path
+    p = safe_page_path(kind, slug,
+                       concepts_dir=config.WIKI_CONCEPTS_DIR,
+                       entities_dir=config.WIKI_ENTITIES_DIR)
     if not p.exists():
         raise HTTPException(status_code=404, detail="No such wiki page")
     return {"markdown": await run_in_threadpool(p.read_text, encoding="utf-8")}

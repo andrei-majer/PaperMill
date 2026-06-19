@@ -263,5 +263,7 @@ def ensure_api_token() -> str:
     token = secrets.token_urlsafe(32)
     save_settings({"api_token": token})
     API_TOKEN = token
-    logging.getLogger(__name__).warning("Generated API token (persisted to settings.json): %s", token)
+    logging.getLogger(__name__).warning(
+        "Generated new API token and persisted it to %s (key 'api_token'). "
+        "Read it from that file to authenticate.", SETTINGS_PATH)
     return token

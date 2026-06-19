@@ -1,6 +1,7 @@
 from pathlib import Path
 from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
 from interfaces.api.deps import require_token
+from interfaces.api.safety import safe_name
 from interfaces.api import jobs
 import config
 from core import db, tree_index
@@ -24,10 +25,11 @@ async def list_sources():
 def _save_uploads(files: list[UploadFile]) -> list[Path]:
     saved = []
     for f in files:
+        name = safe_name(f.filename, config.PDF_DIR)
         data = f.file.read()
         if len(data) > _MAX_BYTES:
-            raise HTTPException(status_code=413, detail=f"{f.filename} exceeds size limit")
-        dest = config.PDF_DIR / f.filename
+            raise HTTPException(status_code=413, detail=f"{name} exceeds size limit")
+        dest = config.PDF_DIR / name
         dest.write_bytes(data)
         saved.append(dest)
     return saved
@@ -71,6 +73,7 @@ async def ingest_images(files: list[UploadFile] = File(...)):
 
 @router.delete("")
 async def delete_source(name: str = Query(...)):
+    name = safe_name(name, config.PDF_DIR)
     _delete_source_chunks(name)
     tree_index.delete_tree_index(name)
     try:
@@ -94,6 +97,7 @@ async def reingest():
 @router.post("/tree")
 async def build_tree(name: str = Query(...)):
     # build_tree_index takes a Path, not a bare name
+    name = safe_name(name, config.PDF_DIR)
     pdf_path = config.PDF_DIR / name
 
     def work(progress_callback=None):
@@ -104,5 +108,6 @@ async def build_tree(name: str = Query(...)):
 
 @router.delete("/tree")
 async def delete_tree(name: str = Query(...)):
+    name = safe_name(name, config.PDF_DIR)
     tree_index.delete_tree_index(name)
     return {"deleted_tree": name}
