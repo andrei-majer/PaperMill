@@ -47,3 +47,6 @@ def _include_routers(app: FastAPI) -> None:
 
     from interfaces.api.jobs import router as jobs_router
     app.include_router(jobs_router)
+
+    from interfaces.api.routers.sources import router as sources_router
+    app.include_router(sources_router)
