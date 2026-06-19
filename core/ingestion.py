@@ -32,6 +32,18 @@ logger = logging.getLogger(__name__)
 _DOI_RE = re.compile(r"\b(10\.\d{4,}/\S+)")
 
 
+def _maybe_wiki_autocompile(pdf_name: str) -> None:
+    """Opt-in: update the compiled wiki after a successful, scanned ingest."""
+    import config
+    if not config.WIKI_AUTO_COMPILE:
+        return
+    try:
+        from core import wiki_compile
+        wiki_compile.incremental_update(pdf_name)
+    except Exception as e:
+        logger.warning("Wiki auto-compile failed for %s: %s", pdf_name, e)
+
+
 def _estimate_tokens(text: str) -> int:
     """Rough token estimate: ~0.75 tokens per word."""
     return int(len(text.split()) * 1.33)
@@ -282,6 +294,11 @@ def ingest_pdf(pdf_path: Path, force: bool = False) -> int:
     if force:
         from core.tree_index import delete_tree_index
         delete_tree_index(pdf_path.name)
+        try:
+            from core import wiki_compile
+            wiki_compile.purge_doc(pdf_path.name)
+        except Exception as e:
+            logger.warning("Wiki purge on re-ingest failed for %s: %s", pdf_path.name, e)
 
     # ── Scanner gate ─────────────────────────────────────────────────────
     file_hash = compute_file_hash(pdf_path)
@@ -402,6 +419,7 @@ def ingest_pdf(pdf_path: Path, force: bool = False) -> int:
         save_settings({"last_embedding_model": _model_key})
         config.LAST_EMBEDDING_MODEL = _model_key
 
+    _maybe_wiki_autocompile(pdf_path.name)
     return len(records)
 
 
