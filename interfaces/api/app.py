@@ -68,3 +68,6 @@ def _include_routers(app: FastAPI) -> None:
 
     from interfaces.api.routers.scanner import router as scanner_router
     app.include_router(scanner_router)
+
+    from interfaces.api.routers.export import router as export_router
+    app.include_router(export_router)
