@@ -47,7 +47,7 @@ async def page(kind: str, slug: str):
     p = _page_path(f"{kind}/{slug}")
     if not p.exists():
         raise HTTPException(status_code=404, detail="No such wiki page")
-    return {"markdown": p.read_text(encoding="utf-8")}
+    return {"markdown": await run_in_threadpool(p.read_text, encoding="utf-8")}
 
 
 def _page_wikilinks(key: str) -> list[str]:
@@ -58,18 +58,22 @@ def _page_wikilinks(key: str) -> list[str]:
     return _WIKILINK.findall(p.read_text(encoding="utf-8"))
 
 
-@router.get("/graph")
-async def graph():
-    from core.wiki_manifest import load_manifest
-    m = await run_in_threadpool(load_manifest)
+def _build_graph(manifest: dict) -> dict:
     nodes, ids = [], set()
     for kind in ("concepts", "entities"):
-        for slug, e in m.get(kind, {}).items():
+        for slug, e in manifest.get(kind, {}).items():
             nodes.append({"id": slug, "label": e["canonical_name"], "kind": kind}); ids.add(slug)
     edges = []
-    for key in m.get("pages", {}):
+    for key in manifest.get("pages", {}):
         src = key.split("/", 1)[1]
         for tgt in _page_wikilinks(key):
             if src in ids and tgt in ids:          # drop dangling edges
                 edges.append({"source": src, "target": tgt})
     return {"nodes": nodes, "edges": edges}
+
+
+@router.get("/graph")
+async def graph():
+    from core.wiki_manifest import load_manifest
+    manifest = await run_in_threadpool(load_manifest)
+    return await run_in_threadpool(_build_graph, manifest)

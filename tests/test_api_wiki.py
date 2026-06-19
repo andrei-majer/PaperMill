@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 from fastapi.testclient import TestClient
 import config
 from interfaces.api.app import create_app
@@ -32,3 +33,16 @@ def test_compile_dispatches_job(monkeypatch):
     c = _c(monkeypatch)
     r = c.post("/api/wiki/compile", json={"scope": "full"}, headers=H)
     assert "job_id" in r.json()
+
+
+def test_compile_doc_requires_name(monkeypatch):
+    c = _c(monkeypatch)
+    r = c.post("/api/wiki/compile", json={"scope": "doc"}, headers=H)
+    assert r.status_code == 400
+
+
+def test_page_wikilinks_reads_real_file(monkeypatch, tmp_path):
+    from interfaces.api.routers import wiki as wikimod
+    monkeypatch.setattr(config, "WIKI_CONCEPTS_DIR", tmp_path)
+    (tmp_path / "x.md").write_text("body with [[eba]] wikilink")
+    assert wikimod._page_wikilinks("concepts/x") == ["eba"]
