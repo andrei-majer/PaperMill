@@ -49,3 +49,9 @@ streamlit>=1.41.0
 
 # Utilities
 filelock>=3.12.0
+
+# API (SPA backend)
+fastapi
+uvicorn[standard]
+python-multipart
+httpx
