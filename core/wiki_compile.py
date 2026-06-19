@@ -1,8 +1,15 @@
-"""Compiled-wiki builder: Pass 1 (extraction), canonicalization, Pass 2 (aggregation)."""
+"""Compiled-wiki builder: Pass 1 (extraction), canonicalization, Pass 2 (aggregation).
+
+Trust boundary: page BODIES are LLM-generated from source PDFs and are rendered
+unscanned in the Streamlit UI and /wiki show. Only the snippet chunks fed to
+retrieval pass the fail-closed _safety_scan in wiki_retrieval. Do NOT add
+render-time scanning here — document the boundary instead.
+"""
 
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 
 import config
@@ -14,6 +21,9 @@ from core.tree_retrieval import _extract_pages_text
 from core.tree_index import load_tree_index
 
 logger = logging.getLogger(__name__)
+
+# RLock because purge_doc/incremental_update call build_wiki reentrantly.
+_COMPILE_LOCK = threading.RLock()
 
 
 def _extraction_path(pdf_name: str) -> Path:
@@ -121,6 +131,15 @@ def canonicalize(manifest: dict, extraction: dict) -> dict:
 _SOURCE_CAP = 20
 
 
+def _remove_page(kind: str, slug: str, manifest: dict) -> None:
+    """Unlink the page file and remove its manifest entry, if they exist."""
+    page_dirs = {"concepts": config.WIKI_CONCEPTS_DIR, "entities": config.WIKI_ENTITIES_DIR}
+    page_path = page_dirs[kind] / f"{slug}.md"
+    if page_path.exists():
+        page_path.unlink()
+    manifest["pages"].pop(f"{kind}/{slug}", None)
+
+
 def _write_page(path: Path, title: str, body: str, provenance: list[dict]) -> None:
     lines = [f"# {title}", "", body.strip(), "", "## Sources", ""]
     for p in provenance:
@@ -128,7 +147,8 @@ def _write_page(path: Path, title: str, body: str, provenance: list[dict]) -> No
         rng = f"pp. {min(pages)}-{max(pages)}" if pages else ""
         lines.append(f"- [[doc:{p['source_pdf']}]] {rng}")
         if p.get("snippet"):
-            lines.append(f"  > {p['snippet']}")
+            # Normalize to single line so _page_provenance round-trips correctly.
+            lines.append(f"  > {' '.join(p['snippet'].split())}")
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".md.tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -149,74 +169,86 @@ def _provenance(items: list[dict]) -> list[dict]:
 
 
 def build_wiki(only_slugs: set[str] | None = None) -> dict:
-    manifest = wm.load_manifest()
-    extractions = []
-    for f in sorted(config.WIKI_EXTRACTIONS_DIR.glob("*_extract.json")):
-        try:
-            extractions.append(json.loads(f.read_text(encoding="utf-8")))
-        except Exception as e:
-            logger.warning("Skipping unreadable extraction %s: %s", f.name, e)
+    with _COMPILE_LOCK:
+        manifest = wm.load_manifest()
+        extractions = []
+        for f in sorted(config.WIKI_EXTRACTIONS_DIR.glob("*_extract.json")):
+            try:
+                extractions.append(json.loads(f.read_text(encoding="utf-8")))
+            except Exception as e:
+                logger.warning("Skipping unreadable extraction %s: %s", f.name, e)
 
-    groups = {"concepts": {}, "entities": {}}
-    contradiction_items = {}
-    for ex in extractions:
-        pdf = ex["pdf_name"]
-        canonicalize(manifest, ex)
-        wm.set_doc_contributions(
-            manifest, pdf,
-            [c["canonical_slug"] for c in ex.get("concepts", [])],
-            [e["canonical_slug"] for e in ex.get("entities", [])],
-        )
+        groups = {"concepts": {}, "entities": {}}
+        contradiction_items = {}
+        for ex in extractions:
+            pdf = ex["pdf_name"]
+            canonicalize(manifest, ex)
+            wm.set_doc_contributions(
+                manifest, pdf,
+                [c["canonical_slug"] for c in ex.get("concepts", [])],
+                [e["canonical_slug"] for e in ex.get("entities", [])],
+            )
+            for kind in ("concepts", "entities"):
+                for it in ex.get(kind, []):
+                    it = {**it, "_pdf": pdf}
+                    groups[kind].setdefault(it["canonical_slug"], []).append(it)
+            for c in ex.get("contradiction_candidates", []):
+                contradiction_items.setdefault(wm.slugify(c.get("raw_slug", "")), []).append({**c, "_pdf": pdf})
+
+        written = 0
+        skipped = 0
+        rules_version = load_rules_version()
+        all_titles = {**{s: e["canonical_name"] for s, e in manifest["concepts"].items()},
+                      **{s: e["canonical_name"] for s, e in manifest["entities"].items()}}
+        related_list = ", ".join(f"[[{s}]]" for s in list(all_titles)[:30])
+
+        page_dirs = {"concepts": config.WIKI_CONCEPTS_DIR, "entities": config.WIKI_ENTITIES_DIR}
+        page_prompts = {"concepts": prompts.WIKI_CONCEPT_PAGE_PROMPT, "entities": prompts.WIKI_ENTITY_PAGE_PROMPT}
+
         for kind in ("concepts", "entities"):
-            for it in ex.get(kind, []):
-                it = {**it, "_pdf": pdf}
-                groups[kind].setdefault(it["canonical_slug"], []).append(it)
-        for c in ex.get("contradiction_candidates", []):
-            contradiction_items.setdefault(wm.slugify(c.get("raw_slug", "")), []).append({**c, "_pdf": pdf})
+            for slug, items in groups[kind].items():
+                if only_slugs is not None and slug not in only_slugs:
+                    continue
+                distinct_docs = {it["_pdf"] for it in items}
+                if len(distinct_docs) < config.WIKI_MIN_SOURCES:
+                    skipped += 1
+                    _remove_page(kind, slug, manifest)
+                    continue
+                name = manifest[kind].get(slug, {}).get("canonical_name") or items[0].get("name", slug)
+                fmt = {"name": name, "claims": _format_claims(items), "related": related_list}
+                if kind == "entities":
+                    fmt["etype"] = items[0].get("type", "")
+                body, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
+                                    "You write knowledge-base pages. Use only provided claims.",
+                                    [{"role": "user", "content": page_prompts[kind].format(**fmt)}],
+                                    max_tokens=2048)
+                _write_page(page_dirs[kind] / f"{slug}.md", name, body, _provenance(items))
+                manifest["pages"][f"{kind}/{slug}"] = {
+                    "title": name, "kind": kind,
+                    "sources": sorted(distinct_docs), "rules_version": rules_version,
+                }
+                written += 1
 
-    written = 0
-    skipped = 0
-    rules_version = load_rules_version()
-    all_titles = {**{s: e["canonical_name"] for s, e in manifest["concepts"].items()},
-                  **{s: e["canonical_name"] for s, e in manifest["entities"].items()}}
-    related_list = ", ".join(f"[[{s}]]" for s in list(all_titles)[:30])
+        # Handle zero-contributor slugs for selective builds: slugs that were
+        # requested but have NO remaining extractors are never in groups, so
+        # they must be pruned explicitly.
+        if only_slugs is not None:
+            bare_slugs = {s for s in only_slugs if not s.startswith("doc/")}
+            for slug in bare_slugs:
+                for kind in ("concepts", "entities"):
+                    if f"{kind}/{slug}" in manifest["pages"] and slug not in groups[kind]:
+                        _remove_page(kind, slug, manifest)
 
-    page_dirs = {"concepts": config.WIKI_CONCEPTS_DIR, "entities": config.WIKI_ENTITIES_DIR}
-    page_prompts = {"concepts": prompts.WIKI_CONCEPT_PAGE_PROMPT, "entities": prompts.WIKI_ENTITY_PAGE_PROMPT}
-
-    for kind in ("concepts", "entities"):
-        for slug, items in groups[kind].items():
-            if only_slugs is not None and slug not in only_slugs:
+        # Per-doc summary pages (always written; no min-source rule)
+        for ex in extractions:
+            pdf = ex["pdf_name"]
+            if only_slugs is not None and f"doc/{pdf}" not in only_slugs:
                 continue
-            distinct_docs = {it["_pdf"] for it in items}
-            if len(distinct_docs) < config.WIKI_MIN_SOURCES:
-                skipped += 1
-                continue
-            name = manifest[kind].get(slug, {}).get("canonical_name") or items[0].get("name", slug)
-            fmt = {"name": name, "claims": _format_claims(items), "related": related_list}
-            if kind == "entities":
-                fmt["etype"] = items[0].get("type", "")
-            body, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
-                                "You write knowledge-base pages. Use only provided claims.",
-                                [{"role": "user", "content": page_prompts[kind].format(**fmt)}],
-                                max_tokens=2048)
-            _write_page(page_dirs[kind] / f"{slug}.md", name, body, _provenance(items))
-            manifest["pages"][f"{kind}/{slug}"] = {
-                "title": name, "kind": kind,
-                "sources": sorted(distinct_docs), "rules_version": rules_version,
-            }
-            written += 1
+            _write_page(config.WIKI_DOCS_DIR / f"{pdf}.md", pdf, ex.get("summary", ""), [])
 
-    # Per-doc summary pages (always written; no min-source rule)
-    for ex in extractions:
-        pdf = ex["pdf_name"]
-        if only_slugs is not None and f"doc/{pdf}" not in only_slugs:
-            continue
-        _write_page(config.WIKI_DOCS_DIR / f"{pdf}.md", pdf, ex.get("summary", ""), [])
-
-    _build_contradictions(contradiction_items, manifest)
-    wm.save_manifest(manifest)
-    return {"pages_written": written, "skipped_min_sources": skipped}
+        _build_contradictions(contradiction_items, manifest)
+        wm.save_manifest(manifest)
+        return {"pages_written": written, "skipped_min_sources": skipped}
 
 
 def _build_contradictions(items_by_slug: dict, manifest: dict) -> None:
@@ -250,35 +282,37 @@ def _build_contradictions(items_by_slug: dict, manifest: dict) -> None:
 
 
 def incremental_update(pdf_name: str) -> dict:
-    manifest = wm.load_manifest()
-    prior = manifest.get("docs", {}).get(pdf_name, {})
-    prior_slugs = set(prior.get("concepts", [])) | set(prior.get("entities", []))
+    with _COMPILE_LOCK:
+        manifest = wm.load_manifest()
+        prior = manifest.get("docs", {}).get(pdf_name, {})
+        prior_slugs = set(prior.get("concepts", [])) | set(prior.get("entities", []))
 
-    extraction = extract_doc(pdf_name)
-    if not extraction:
-        return {"pages_written": 0, "skipped_min_sources": 0}
+        extraction = extract_doc(pdf_name)
+        if not extraction:
+            return {"pages_written": 0, "skipped_min_sources": 0}
 
-    canon = canonicalize(manifest, extraction)
-    wm.save_manifest(manifest)
-    new_slugs = set(canon["concepts"]) | set(canon["entities"])
+        canon = canonicalize(manifest, extraction)
+        wm.save_manifest(manifest)
+        new_slugs = set(canon["concepts"]) | set(canon["entities"])
 
-    affected = prior_slugs | new_slugs | {f"doc/{pdf_name}"}
-    return build_wiki(only_slugs=affected)
+        affected = prior_slugs | new_slugs | {f"doc/{pdf_name}"}
+        return build_wiki(only_slugs=affected)
 
 
 def purge_doc(pdf_name: str) -> set[str]:
-    path = _extraction_path(pdf_name)
-    if path.exists():
-        path.unlink()
-    doc_page = config.WIKI_DOCS_DIR / f"{pdf_name}.md"
-    if doc_page.exists():
-        doc_page.unlink()
-    manifest = wm.load_manifest()
-    touched = wm.remove_doc(manifest, pdf_name)
-    wm.save_manifest(manifest)
-    if touched:
-        build_wiki(only_slugs=touched)
-    return touched
+    with _COMPILE_LOCK:
+        path = _extraction_path(pdf_name)
+        if path.exists():
+            path.unlink()
+        doc_page = config.WIKI_DOCS_DIR / f"{pdf_name}.md"
+        if doc_page.exists():
+            doc_page.unlink()
+        manifest = wm.load_manifest()
+        touched = wm.remove_doc(manifest, pdf_name)
+        wm.save_manifest(manifest)
+        if touched:
+            build_wiki(only_slugs=touched)
+        return touched
 
 
 def estimate_wiki_calls(pdf_name: str | None) -> int:
