@@ -56,6 +56,7 @@ def _reload_settings() -> None:
     global EMBEDDING_PROVIDER, EMBEDDING_MODEL, EMBEDDING_DIM, EMBEDDING_API_KEY, LAST_EMBEDDING_MODEL
     global LLM_PROVIDER, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
     global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
+    global API_HOST, API_PORT, API_CORS_ORIGINS, API_TOKEN
     _user_settings = _load_settings()
     PAPER_TITLE = _user_settings.get(
         "paper_title",
@@ -80,6 +81,10 @@ def _reload_settings() -> None:
     WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
     WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
     WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
+    API_HOST = _user_settings.get("api_host", "127.0.0.1")
+    API_PORT = _user_settings.get("api_port", 8000)
+    API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
+    API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
 
 
 # ── Paper ─────────────────────────────────────────────────────────────────
@@ -90,6 +95,12 @@ PAPER_TITLE = _user_settings.get(
         "Developing a Cyber Resilience Act compliance toolkit for SMEs",
     ),
 )
+
+# ── API (SPA backend) ──────────────────────────────────────────────────────
+API_HOST = _user_settings.get("api_host", "127.0.0.1")
+API_PORT = _user_settings.get("api_port", 8000)
+API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
+API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
 
 # Ensure directories exist
 for d in (PDF_DIR, LANCEDB_DIR, VERSIONS_DIR, SECTIONS_DIR, TREE_INDEX_DIR,
@@ -241,3 +252,18 @@ def validate_config() -> None:
             log.warning("OLLAMA_DRAFT_MODEL is empty")
         if not OLLAMA_POLISH_MODEL:
             log.warning("OLLAMA_POLISH_MODEL is empty")
+
+
+def ensure_api_token() -> str:
+    """Return the API token, generating + persisting one if unset."""
+    global API_TOKEN
+    if API_TOKEN:
+        return API_TOKEN
+    import secrets, logging
+    token = secrets.token_urlsafe(32)
+    save_settings({"api_token": token})
+    API_TOKEN = token
+    logging.getLogger(__name__).warning(
+        "Generated new API token and persisted it to %s (key 'api_token'). "
+        "Read it from that file to authenticate.", SETTINGS_PATH)
+    return token

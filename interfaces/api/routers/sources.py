@@ -1,0 +1,113 @@
+from pathlib import Path
+from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
+from interfaces.api.deps import require_token
+from interfaces.api.safety import safe_name
+from interfaces.api import jobs
+import config
+from core import db, tree_index
+
+router = APIRouter(prefix="/api/sources", dependencies=[Depends(require_token)])
+
+_MAX_BYTES = 200 * 1024 * 1024
+
+
+def _delete_source_chunks(name: str) -> None:
+    """Remove a source's chunks from LanceDB."""
+    db.delete_source(name)
+
+
+@router.get("")
+async def list_sources():
+    names = db.list_sources()
+    return [{"name": n, "tree_indexed": tree_index.has_tree_index(n)} for n in names]
+
+
+def _save_uploads(files: list[UploadFile]) -> list[Path]:
+    saved = []
+    for f in files:
+        name = safe_name(f.filename, config.PDF_DIR)
+        data = f.file.read()
+        if len(data) > _MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"{name} exceeds size limit")
+        dest = config.PDF_DIR / name
+        dest.write_bytes(data)
+        saved.append(dest)
+    return saved
+
+
+@router.post("/ingest")
+async def ingest(files: list[UploadFile] = File(...)):
+    paths = _save_uploads(files)
+    from core.ingestion import ingest_pdf
+
+    def work(progress_callback=None):
+        results = {}
+        for i, p in enumerate(paths, 1):
+            progress_callback(i, len(paths), p.name)
+            try:
+                results[p.name] = ingest_pdf(p, force=True)
+            except Exception as e:  # noqa: BLE001 — per-file failure recorded, not fatal
+                results[p.name] = f"error: {e}"
+        return results
+
+    return {"job_id": jobs.submit(work)}
+
+
+@router.post("/ingest-images")
+async def ingest_images(files: list[UploadFile] = File(...)):
+    paths = _save_uploads(files)
+    from core.image_ingestion import ingest_image
+
+    def work(progress_callback=None):
+        out = {}
+        for i, p in enumerate(paths, 1):
+            progress_callback(i, len(paths), p.name)
+            try:
+                out[p.name] = ingest_image(p, force=True)
+            except Exception as e:  # noqa: BLE001
+                out[p.name] = f"error: {e}"
+        return out
+
+    return {"job_id": jobs.submit(work)}
+
+
+@router.delete("")
+async def delete_source(name: str = Query(...)):
+    name = safe_name(name, config.PDF_DIR)
+    _delete_source_chunks(name)
+    tree_index.delete_tree_index(name)
+    try:
+        from core import wiki_compile
+        wiki_compile.purge_doc(name)
+    except Exception:  # noqa: BLE001 — wiki purge is best-effort
+        pass
+    return {"deleted": name}
+
+
+@router.post("/reingest")
+async def reingest():
+    from core.ingestion import reingest_all
+
+    def work(progress_callback=None):
+        return reingest_all(progress_callback=progress_callback)
+
+    return {"job_id": jobs.submit(work)}
+
+
+@router.post("/tree")
+async def build_tree(name: str = Query(...)):
+    # build_tree_index takes a Path, not a bare name
+    name = safe_name(name, config.PDF_DIR)
+    pdf_path = config.PDF_DIR / name
+
+    def work(progress_callback=None):
+        return tree_index.build_tree_index(pdf_path, progress_callback=progress_callback)
+
+    return {"job_id": jobs.submit(work)}
+
+
+@router.delete("/tree")
+async def delete_tree(name: str = Query(...)):
+    name = safe_name(name, config.PDF_DIR)
+    tree_index.delete_tree_index(name)
+    return {"deleted_tree": name}

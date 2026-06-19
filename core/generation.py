@@ -6,6 +6,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import config
@@ -376,3 +377,67 @@ def rewrite_section(
 
     save_section(section_id, title, text, status="review")
     return text, stats
+
+
+# ── Streaming generation ──────────────────────────────────────────────────
+
+def _generate_stream(model: str, system: str, messages: list[dict], max_tokens: int = 4096) -> Iterator[str]:
+    """Yield text deltas from the configured provider. Additive; does not touch _generate."""
+    provider = config.LLM_PROVIDER
+    if provider == "ollama":
+        return _stream_ollama(model, system, messages, max_tokens)
+    if provider == "claude":
+        return _stream_claude(model, system, messages, max_tokens)
+    # openai, openrouter, lmstudio are OpenAI-compatible
+    return _stream_openai_compat(model, system, messages, max_tokens)
+
+
+def _stream_ollama(model, system, messages, max_tokens) -> Iterator[str]:
+    payload = json.dumps({
+        "model": model, "stream": True,
+        "messages": [{"role": "system", "content": system}] + messages,
+        "options": {"num_predict": max_tokens},
+    }).encode()
+    url = config.OLLAMA_URL.rstrip("/") + "/api/chat"
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        for raw in resp:
+            line = raw.decode().strip()
+            if not line:
+                continue
+            obj = json.loads(line)
+            piece = (obj.get("message") or {}).get("content", "")
+            if piece:
+                yield piece
+            if obj.get("done"):
+                break
+
+
+def _openai_client():
+    from openai import OpenAI
+    if config.LLM_PROVIDER == "openrouter":
+        return OpenAI(api_key=config.OPENROUTER_API_KEY, base_url=config.OPENROUTER_BASE_URL)
+    if config.LLM_PROVIDER == "lmstudio":
+        return OpenAI(api_key="lm-studio", base_url=config.LMSTUDIO_URL)
+    return OpenAI(api_key=config.OPENAI_API_KEY, base_url=(config.OPENAI_BASE_URL or None))
+
+
+def _stream_openai_compat(model, system, messages, max_tokens) -> Iterator[str]:
+    client = _openai_client()
+    stream = client.chat.completions.create(
+        model=model, max_tokens=max_tokens, stream=True,
+        messages=[{"role": "system", "content": system}] + messages,
+    )
+    for chunk in stream:
+        piece = chunk.choices[0].delta.content
+        if piece:
+            yield piece
+
+
+def _stream_claude(model, system, messages, max_tokens) -> Iterator[str]:
+    import anthropic
+    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    with client.messages.stream(model=model, max_tokens=max_tokens, system=system, messages=messages) as stream:
+        for text in stream.text_stream:
+            if text:
+                yield text
