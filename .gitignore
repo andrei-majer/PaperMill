@@ -32,6 +32,7 @@ credentials.*
 data/chat_history.json
 data/settings.json
 data/tree_indexes/
+data/wiki/
 
 # Project notes
 TODO.md
