@@ -460,9 +460,8 @@ def cmd_wiki_compile(args: str):
     arg = args.strip()
     if arg and arg != "--full":
         stats = wiki_compile.incremental_update(arg)
-        if isinstance(stats, dict):
-            print(f"Wiki updated for {arg}: {stats['pages_written']} page(s) written, "
-                  f"{stats['skipped_min_sources']} skipped (min-sources).")
+        print(f"Wiki updated for {arg}: {stats['pages_written']} page(s) written, "
+              f"{stats['skipped_min_sources']} skipped (min-sources).")
         return
     stats = wiki_compile.build_wiki()
     print(f"Wiki compiled: {stats['pages_written']} page(s) written, "

@@ -11,6 +11,10 @@ def test_cmd_wiki_compile_full(monkeypatch, capsys):
 
 def test_cmd_wiki_compile_single_doc(monkeypatch, capsys):
     captured = {}
-    monkeypatch.setattr(wiki_compile, "incremental_update", lambda n: captured.setdefault("n", n) or {"pages_written": 1, "skipped_min_sources": 0})
+    def fake_incremental(n):
+        captured["n"] = n
+        return {"pages_written": 1, "skipped_min_sources": 0}
+    monkeypatch.setattr(wiki_compile, "incremental_update", fake_incremental)
     cli.cmd_wiki_compile("a.pdf")
     assert captured["n"] == "a.pdf"
+    assert "1" in capsys.readouterr().out
