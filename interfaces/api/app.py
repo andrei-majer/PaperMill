@@ -38,12 +38,8 @@ def create_app() -> FastAPI:
 
 def _include_routers(app: FastAPI) -> None:
     # Populated in later tasks. Kept as a separate function so tests can import create_app early.
-    # Temporary protected probe so auth is testable now; Task 14 replaces this with the real settings router.
-    probe = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
-    @probe.get("/settings")
-    async def _settings_probe():
-        return {"probe": True}
-    app.include_router(probe)
+    from interfaces.api.routers.settings import router as settings_router
+    app.include_router(settings_router)
 
     from interfaces.api.jobs import router as jobs_router
     app.include_router(jobs_router)
