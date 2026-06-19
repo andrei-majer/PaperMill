@@ -97,6 +97,18 @@ def test_rewrite_404_no_draft(monkeypatch):
     assert r.status_code == 404
 
 
+def test_rewrite_streams_tokens_then_done(monkeypatch):
+    from interfaces.api.routers import writing
+    from core import paper_structure
+    monkeypatch.setattr(paper_structure, "load_section", lambda sid: {"id": sid, "title": "Abstract", "text": "old text", "status": "draft"})
+    monkeypatch.setattr(writing, "_build_rewrite_iter", lambda section_id, instructions: (iter(["Re", "done"]), lambda: {"text": "Redone", "section_id": section_id}))
+    c = _client(monkeypatch)
+    with c.stream("POST", "/api/rewrite", json={"section_id": "abstract", "instructions": ""}, headers=H) as r:
+        body = "".join(chunk for chunk in r.iter_text())
+    assert "event: token" in body and "Re" in body
+    assert "event: done" in body and "Redone" in body
+
+
 def test_sections_requires_token(monkeypatch):
     monkeypatch.setattr(config, "API_TOKEN", "t0ken")
     c = TestClient(create_app())

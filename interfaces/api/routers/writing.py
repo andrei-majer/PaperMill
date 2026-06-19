@@ -86,22 +86,23 @@ def _build_draft_iter(section_id: str, instructions: str):
 
 @router.post("/draft")
 async def draft(body: DraftIn, request: Request):
-    token_iter, on_done = _build_draft_iter(body.section_id, body.instructions)
+    token_iter, on_done = await run_in_threadpool(_build_draft_iter, body.section_id, body.instructions)
     return stream_tokens(token_iter, on_done, request)
 
 
-@router.post("/rewrite")
-async def rewrite(body: DraftIn, request: Request):
+def _build_rewrite_iter(section_id: str, instructions: str):
+    """Return (token_iter, on_done) for streaming a section rewrite.
+
+    Loads section text, builds the rewrite prompt, streams, then saves with status "review".
+    """
     from core.generation import _get_model, _generate_stream, get_prompt
     from core.paper_structure import get_section_title, load_section, save_section
     from core.bibliography import format_refs_for_prompt
-    sec = load_section(body.section_id)
-    if not sec:
-        raise HTTPException(status_code=404, detail="No draft to rewrite")
-    title = get_section_title(body.section_id)
+    sec = load_section(section_id)
+    title = get_section_title(section_id)
     prompt = get_prompt("rewrite_template").format(
-        section_name=title, section_id=body.section_id,
-        instructions=body.instructions or "Improve clarity, flow, and academic rigour.",
+        section_name=title, section_id=section_id,
+        instructions=instructions or "Improve clarity, flow, and academic rigour.",
         current_text=sec["text"],
         context="No additional reference material.",
         bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
@@ -116,10 +117,20 @@ async def rewrite(body: DraftIn, request: Request):
 
     def on_done():
         text = "".join(acc)
-        save_section(body.section_id, title, text, status="review")
-        return {"text": text, "section_id": body.section_id}
+        save_section(section_id, title, text, status="review")
+        return {"text": text, "section_id": section_id}
 
-    return stream_tokens(gen(), on_done, request)
+    return gen(), on_done
+
+
+@router.post("/rewrite")
+async def rewrite(body: DraftIn, request: Request):
+    from core.paper_structure import load_section
+    sec = await run_in_threadpool(load_section, body.section_id)
+    if not sec:
+        raise HTTPException(status_code=404, detail="No draft to rewrite")
+    token_iter, on_done = await run_in_threadpool(_build_rewrite_iter, body.section_id, body.instructions)
+    return stream_tokens(token_iter, on_done, request)
 
 
 class VersionIn(BaseModel):
