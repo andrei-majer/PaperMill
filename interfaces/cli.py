@@ -463,8 +463,9 @@ def cmd_wiki_compile(args: str):
         print(f"Wiki updated for {arg}: {stats['pages_written']} page(s) written, "
               f"{stats['skipped_min_sources']} skipped (min-sources).")
         return
-    stats = wiki_compile.build_wiki()
-    print(f"Wiki compiled: {stats['pages_written']} page(s) written, "
+    stats = wiki_compile.compile_all()
+    print(f"Wiki compiled: extracted {stats.get('docs_extracted', 0)} doc(s), "
+          f"{stats['pages_written']} page(s) written, "
           f"{stats['skipped_min_sources']} skipped (min-sources).")
 
 

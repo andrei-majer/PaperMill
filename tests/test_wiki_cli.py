@@ -7,7 +7,8 @@
 def test_cmd_wiki_compile_full(monkeypatch, capsys):
     from interfaces import cli
     from core import wiki_compile
-    monkeypatch.setattr(wiki_compile, "build_wiki", lambda only_slugs=None: {"pages_written": 3, "skipped_min_sources": 1})
+    monkeypatch.setattr(wiki_compile, "compile_all",
+                        lambda: {"pages_written": 3, "skipped_min_sources": 1, "docs_extracted": 2})
     cli.cmd_wiki_compile("--full")
     out = capsys.readouterr().out
     assert "3" in out

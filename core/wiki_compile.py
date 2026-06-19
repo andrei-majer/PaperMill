@@ -12,6 +12,8 @@ import os
 import threading
 from pathlib import Path
 
+import pdfplumber
+
 import config
 from core.generation import _generate, _get_model
 from core import prompts
@@ -52,11 +54,32 @@ def _parse_json(text: str) -> dict | None:
         return None
 
 
+def _pdf_page_count(pdf_name: str) -> int:
+    """Return the page count of a PDF in PDF_DIR, or 0 if it can't be read."""
+    path = config.PDF_DIR / pdf_name
+    if not path.exists():
+        return 0
+    try:
+        with pdfplumber.open(str(path)) as pdf:
+            return len(pdf.pages)
+    except Exception as e:
+        logger.warning("Could not read page count for %s: %s", pdf_name, e)
+        return 0
+
+
 def _load_doc_text(pdf_name: str) -> str:
-    """Build the extraction input from the tree index (summaries) + page text."""
+    """Build the extraction input from page text.
+
+    Prefer the tree index's page count; without a tree index, fall back to the
+    full PDF page count so extraction reads the whole document (not just page 1).
+    _generate truncates to MAX_CONTEXT_TOKENS, so very long docs stay bounded.
+    """
     tree = load_tree_index(pdf_name)
-    total = tree.get("total_pages", 1) if tree else 1
-    # Cap to keep within context; long docs rely on their summaries inside page text.
+    total = tree.get("total_pages") if tree else None
+    if not total:
+        total = _pdf_page_count(pdf_name)
+    if not total:
+        return ""
     return _extract_pages_text(pdf_name, 1, total)
 
 
@@ -315,11 +338,46 @@ def purge_doc(pdf_name: str) -> set[str]:
         return touched
 
 
+def _needs_extraction(pdf_name: str) -> bool:
+    """True if a source has no extraction or one built under an older rules version."""
+    ex = load_extraction(pdf_name)
+    return ex is None or ex.get("rules_version") != load_rules_version()
+
+
+def compile_all(force_extract: bool = False) -> dict:
+    """Full corpus compile: run Pass 1 for every ingested source that lacks a
+    current extraction, then aggregate (Pass 2).
+
+    This is what the Streamlit "Compile / Refresh Wiki" button and the CLI
+    `wiki compile --full` call. build_wiki() alone only aggregates existing
+    extractions, so a fresh corpus (or auto-compile disabled) would yield no
+    pages without this orchestrator.
+    """
+    with _COMPILE_LOCK:
+        from core import db  # lazy: avoid pulling LanceDB at import/collection time
+        sources = db.list_sources()
+        extracted = 0
+        for pdf_name in sources:
+            if force_extract or _needs_extraction(pdf_name):
+                if extract_doc(pdf_name) is not None:
+                    extracted += 1
+        stats = build_wiki()
+        stats["docs_extracted"] = extracted
+        return stats
+
+
 def estimate_wiki_calls(pdf_name: str | None) -> int:
-    """Rough per-page estimate for the UI (Pass 1 + canonicalization + 1 per affected page)."""
+    """Rough LLM-call estimate for the UI.
+
+    For a single doc: ~1 extraction call + ~1 per canonical concept page.
+    For a full compile: ~1 extraction call per source needing (re)extraction,
+    plus ~1 aggregation call per existing/expected page.
+    """
     if pdf_name:
         ex = load_extraction(pdf_name)
         pages = len({c["canonical_slug"] for c in (ex or {}).get("concepts", []) if c.get("canonical_slug")}) if ex else 5
         return 1 + pages
+    from core import db  # lazy
+    needing = sum(1 for s in db.list_sources() if _needs_extraction(s))
     manifest = wm.load_manifest()
-    return 1 + len(manifest.get("pages", {})) + len(list(config.WIKI_EXTRACTIONS_DIR.glob("*_extract.json")))
+    return needing + len(manifest.get("pages", {})) + len(list(config.WIKI_EXTRACTIONS_DIR.glob("*_extract.json")))

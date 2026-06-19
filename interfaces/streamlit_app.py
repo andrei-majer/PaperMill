@@ -822,9 +822,10 @@ with st.sidebar:
         st.caption(f"{len(_pages)} compiled page(s).")
         _est = wiki_compile.estimate_wiki_calls(None)
         if st.button(f"Compile / Refresh Wiki (~{_est} LLM calls)", key="wiki_compile_btn"):
-            with st.spinner("Compiling wiki…"):
-                _stats = wiki_compile.build_wiki()
-            st.success(f"{_stats['pages_written']} page(s) written, "
+            with st.spinner("Compiling wiki… (extracts each source, then builds pages)"):
+                _stats = wiki_compile.compile_all()
+            st.success(f"Extracted {_stats.get('docs_extracted', 0)} doc(s), "
+                       f"{_stats['pages_written']} page(s) written, "
                        f"{_stats['skipped_min_sources']} skipped (min-sources).")
             st.rerun()
         if _pages:
