@@ -247,3 +247,45 @@ def _build_contradictions(items_by_slug: dict, manifest: dict) -> None:
     tmp = config.WIKI_CONTRADICTIONS_PATH.with_suffix(".md.tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(tmp, config.WIKI_CONTRADICTIONS_PATH)
+
+
+def incremental_update(pdf_name: str) -> dict:
+    manifest = wm.load_manifest()
+    prior = manifest.get("docs", {}).get(pdf_name, {})
+    prior_slugs = set(prior.get("concepts", [])) | set(prior.get("entities", []))
+
+    extraction = extract_doc(pdf_name)
+    if not extraction:
+        return {"pages_written": 0, "skipped_min_sources": 0}
+
+    canon = canonicalize(manifest, extraction)
+    wm.save_manifest(manifest)
+    new_slugs = set(canon["concepts"]) | set(canon["entities"])
+
+    affected = prior_slugs | new_slugs | {f"doc/{pdf_name}"}
+    return build_wiki(only_slugs=affected)
+
+
+def purge_doc(pdf_name: str) -> set[str]:
+    path = _extraction_path(pdf_name)
+    if path.exists():
+        path.unlink()
+    doc_page = config.WIKI_DOCS_DIR / f"{pdf_name}.md"
+    if doc_page.exists():
+        doc_page.unlink()
+    manifest = wm.load_manifest()
+    touched = wm.remove_doc(manifest, pdf_name)
+    wm.save_manifest(manifest)
+    if touched:
+        build_wiki(only_slugs=touched)
+    return touched
+
+
+def estimate_wiki_calls(pdf_name: str | None) -> int:
+    """Rough per-page estimate for the UI (Pass 1 + canonicalization + 1 per affected page)."""
+    if pdf_name:
+        ex = load_extraction(pdf_name)
+        pages = len({c["canonical_slug"] for c in (ex or {}).get("concepts", []) if c.get("canonical_slug")}) if ex else 5
+        return 1 + pages
+    manifest = wm.load_manifest()
+    return 1 + len(manifest.get("pages", {})) + len(list(config.WIKI_EXTRACTIONS_DIR.glob("*_extract.json")))
