@@ -81,3 +81,38 @@ def extract_doc(pdf_name: str) -> dict | None:
     import os
     os.replace(tmp, path)
     return result
+
+
+def _canonicalize_one(manifest: dict, kind: str, name: str, raw_slug: str) -> str:
+    existing = wm.resolve_canonical(manifest, kind, name, raw_slug)
+    if existing:
+        wm.add_alias(manifest, kind, existing, name)
+        return existing
+
+    registry = manifest.get(kind, {})
+    if registry:
+        listing = "\n".join(f"- {slug}: {e['canonical_name']}" for slug, e in registry.items())
+        prompt = prompts.WIKI_CANONICALIZE_PROMPT.format(
+            kind=kind.rstrip("s"), candidate=name, existing=listing)
+        text, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
+                            "You deduplicate names. Return only valid JSON.",
+                            [{"role": "user", "content": prompt}], max_tokens=128)
+        parsed = _parse_json(text) or {}
+        match = parsed.get("match", "NEW")
+        if match != "NEW" and match in registry:
+            wm.add_alias(manifest, kind, match, name)
+            return match
+
+    slug = wm.slugify(raw_slug or name)
+    wm.register_canonical(manifest, kind, slug, name)
+    return slug
+
+
+def canonicalize(manifest: dict, extraction: dict) -> dict:
+    out = {"concepts": {}, "entities": {}}
+    for kind in ("concepts", "entities"):
+        for item in extraction.get(kind, []):
+            slug = _canonicalize_one(manifest, kind, item.get("name", ""), item.get("raw_slug", ""))
+            item["canonical_slug"] = slug
+            out[kind][slug] = item.get("name", "")
+    return out
