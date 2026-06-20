@@ -186,6 +186,7 @@
         <button class="btn btn-secondary" @click="inspect()">Inspect</button>
         <button class="btn btn-danger" x-show="streaming" @click="stop()">Stop</button>
         <button class="btn btn-primary" @click="send()" :disabled="streaming">Send</button>
+        <button class="btn btn-sm" @click="clearChat()">Clear</button>
       </div>
     </div>
     <div class="chat-sidebar-panel">
@@ -281,6 +282,13 @@
     <div class="header-actions"><input x-model="label" placeholder="version label" />
       <button class="btn btn-secondary" @click="makeVersion()">Save version</button>
       <button class="btn btn-primary" @click="downloadDocx()">Download DOCX</button></div></div>
+  <div class="card"><div class="card-header"><div class="card-title">Sections to export</div></div>
+    <div class="card-body">
+      <template x-for="o in outline" :key="o.id">
+        <label class="coefficient-row"><input type="checkbox" x-model="picked[o.id]" /> <span x-text="o.title"></span></label>
+      </template>
+    </div>
+  </div>
   <div class="table-card"><table class="data-table">
     <thead><tr><th>#</th><th>Label</th><th>File</th></tr></thead>
     <tbody>

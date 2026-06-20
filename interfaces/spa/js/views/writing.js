@@ -11,6 +11,7 @@ document.addEventListener('alpine:init', () => {
     },
     _stream(path) {
       if (!this.current) { this.$store.app.notify('error','Select a section first'); return; }
+      if (this.text.trim() && !confirm('Replace the current draft of this section?')) return;
       this.streaming = true; this.text = ''; this._abort = new AbortController();
       API.streamTokens(path, {section_id: this.current, instructions: this.instructions}, {
         signal: this._abort.signal,
