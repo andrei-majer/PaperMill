@@ -17,3 +17,7 @@ def test_source_clause_list():
 
 def test_source_clause_escapes_quotes():
     assert _source_clause("O'Brien.pdf") == "source_pdf = 'O''Brien.pdf'"
+
+
+def test_source_clause_escapes_quotes_in_list():
+    assert _source_clause(["O'Brien.pdf", "b.pdf"]) == "source_pdf IN ('O''Brien.pdf', 'b.pdf')"
