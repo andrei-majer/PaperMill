@@ -1,6 +1,6 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('writingView', () => ({
-    sections: [], current: null, text: '', instructions: '', streaming: false, _abort: null,
+    sections: [], current: null, text: '', instructions: '', preview: false, streaming: false, _abort: null,
     init() { this.$watch('$store.app.route', r => { if (r==='/write') this.load(); }); if (this.$store.app.route==='/write') this.load(); },
     async load() { try { this.sections = await API.req('GET','/api/sections'); } catch(e){ this.$store.app.notify('error', e.message); } },
     async select(id) {
@@ -20,6 +20,7 @@ document.addEventListener('alpine:init', () => {
     },
     wordCount() { return this.text.trim() ? this.text.trim().split(/\s+/).length : 0; },
     targetWords() { const s = this.sections.find(x => x.id === this.current); return s ? (s.target_words || 0) : 0; },
+    togglePreview() { this.preview = !this.preview; },
     draft() { this._stream('/api/draft'); },
     rewrite() { this._stream('/api/rewrite'); },
     abort() { if (this._abort) this._abort.abort(); this.streaming=false; },

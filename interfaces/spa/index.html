@@ -129,11 +129,15 @@
           <input x-model="instructions" placeholder="Instructions (optional)" />
           <button class="btn btn-secondary" @click="draft()" :disabled="streaming">Draft</button>
           <button class="btn btn-secondary" @click="rewrite()" :disabled="streaming">Rewrite</button>
+          <button class="btn btn-secondary" @click="togglePreview()" x-text="preview ? 'Edit' : 'Preview'"></button>
           <button class="btn btn-danger" x-show="streaming" @click="abort()">Stop</button>
           <button class="btn btn-primary" @click="save()" :disabled="streaming">Save</button>
         </div>
       </div>
-      <div class="card-body"><textarea class="content-body" x-model="text" rows="24" style="width:100%"></textarea></div>
+      <div class="card-body">
+        <textarea x-show="!preview" class="content-body" x-model="text" rows="24" style="width:100%"></textarea>
+        <div x-show="preview" class="content-body docs-pre" x-html="renderMd(text)"></div>
+      </div>
     </div>
   </div>
 </section>
@@ -144,7 +148,10 @@
       <div class="chat-messages-log">
         <p x-show="!messages.length" class="empty-state">Ask a question to search across your sources.</p>
         <template x-for="(m,i) in messages" :key="i">
-          <div :class="m.role==='user'?'chat-rail-label':'chat-pending'" style="white-space:pre-wrap"><span x-text="m.text || (streaming && i===messages.length-1 ? '…' : '')"></span></div>
+          <div :class="m.role==='user'?'chat-rail-label':'chat-pending'">
+  <span x-show="m.role==='user'" style="white-space:pre-wrap" x-text="m.text"></span>
+  <div x-show="m.role==='assistant'" x-html="renderMd(m.text) || (streaming && i===messages.length-1 ? '…' : '')"></div>
+</div>
         </template>
       </div>
       <div class="chat-input-bar">
@@ -185,7 +192,7 @@
     <div class="card"><div class="card-header"><div class="card-title">Graph</div></div>
       <div class="card-body"><div x-ref="graph" style="height:480px"></div></div></div>
     <div class="card"><div class="card-header"><div class="card-title">Page</div></div>
-      <div class="card-body"><pre class="docs-pre" x-text="pageMarkdown || 'Click a node to view its page.'"></pre></div></div>
+      <div class="card-body"><div class="docs-pre" x-html="renderMd(pageMarkdown) || 'Click a node to view its page.'"></div></div>
   </div>
 </section>
           <section x-show="$store.app.route==='/biblio'" x-data="biblioView">
