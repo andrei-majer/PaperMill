@@ -4,7 +4,7 @@ document.addEventListener('alpine:init', () => {
     secretEdits: {},
     init() { this.$watch('$store.app.route', r => { if (r==='/settings') this.load(); }); if (this.$store.app.route==='/settings') this.load(); },
     isSecret(k) { return this.secretKeys.includes(k); },
-    async load() { try { this.settings = await API.req('GET','/api/settings'); this.secretEdits={}; } catch(e){ this.$store.app.notify('error', e.message); } },
+    async load() { try { this.settings = await API.req('GET','/api/settings'); for (const k of this.secretKeys) { if (k in this.settings && this.settings[k] !== 'set') this.settings[k] = 'unset'; } this.secretEdits={}; } catch(e){ this.$store.app.notify('error', e.message); } },
     async save() {
       const payload = {};
       for (const [k,v] of Object.entries(this.settings)) { if (!this.isSecret(k)) payload[k] = v; }

@@ -7,6 +7,7 @@ document.addEventListener('alpine:init', () => {
     async downloadDocx() {
       try {
         const res = await fetch('/api/export/docx', {method:'POST', headers:{'X-API-Token': this.$store.app.token}});
+        if (res.status === 401) { this.$store.app.setToken(''); throw new Error('Unauthorized'); }
         if (!res.ok) { let detail; try { detail = (await res.json()).detail; } catch(_) {} throw new Error(detail || ('Export failed ('+res.status+')')); }
         const blob = await res.blob(); const url = URL.createObjectURL(blob);
         const a = document.createElement('a'); a.href=url; a.download='paper.docx'; a.click(); URL.revokeObjectURL(url);
