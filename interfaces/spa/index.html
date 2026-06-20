@@ -109,13 +109,34 @@
   <div class="main-header"><div class="header-title"><h1>Writing</h1><p>Draft and refine sections</p></div></div>
   <div class="po-generator-layout">
     <div class="card">
-      <div class="card-header"><div class="card-title">Sections</div></div>
+      <div class="card-header"><div class="card-title">Sections</div>
+        <button class="btn btn-sm" @click="editingOutline ? editingOutline=false : loadOutline()" x-text="editingOutline ? 'Close' : 'Edit outline'"></button>
+      </div>
       <div class="card-body">
-        <template x-for="s in sections" :key="s.id">
-          <button class="chat-topic-btn" :class="{active: current===s.id}" @click="select(s.id)">
-            <span x-text="s.title"></span>
-            <span class="badge" :class="s.status==='empty'?'badge-warning':'badge-success'" x-text="s.status"></span>
-          </button>
+        <template x-if="!editingOutline">
+          <div>
+            <template x-for="s in sections" :key="s.id">
+              <button class="chat-topic-btn" :class="{active: current===s.id}" @click="select(s.id)">
+                <span x-text="s.title"></span>
+                <span class="badge" :class="s.status==='empty'?'badge-warning':'badge-success'" x-text="s.status"></span>
+              </button>
+            </template>
+          </div>
+        </template>
+        <template x-if="editingOutline">
+          <div>
+            <template x-for="(row,i) in draftOutline" :key="i">
+              <div class="auth-input-row">
+                <input x-model="row.title" placeholder="Section title" />
+                <input type="number" x-model.number="row.words" style="width:6rem" />
+                <button class="btn btn-sm" @click="moveRow(i,-1)">↑</button>
+                <button class="btn btn-sm" @click="moveRow(i,1)">↓</button>
+                <button class="btn btn-sm btn-remove-staged" @click="removeRow(i)">✕</button>
+              </div>
+            </template>
+            <button class="btn btn-secondary btn-sm" @click="addRow()">+ Add section</button>
+            <button class="btn btn-primary btn-sm" @click="saveOutline()">Save outline</button>
+          </div>
         </template>
       </div>
     </div>
