@@ -209,9 +209,10 @@
           <section x-show="$store.app.route==='/wiki'" x-data="wikiView">
   <div class="main-header"><div class="header-title"><h1>Knowledge Wiki</h1><p>Compiled concept &amp; entity graph</p></div>
     <div class="header-actions">
+      <span x-text="counts.nodes+' nodes · '+counts.edges+' edges'"></span>
       <button class="btn btn-secondary" @click="getEstimate()">Estimate</button>
       <span x-show="estimate!==null" x-text="'~'+estimate+' calls'"></span>
-      <button class="btn btn-primary" @click="compile()">Compile / Refresh</button>
+      <button class="btn btn-primary" @click="compile()" :disabled="progress!==null">Compile / Refresh</button>
     </div></div>
   <template x-if="progress"><div class="card"><div class="card-body"><div x-text="progress.message"></div><progress :value="progress.current" :max="progress.total||1"></progress></div></div></template>
   <div class="dashboard-layout">
