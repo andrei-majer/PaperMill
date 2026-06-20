@@ -1,5 +1,7 @@
 from pathlib import Path
 from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
 from interfaces.api.deps import require_token
 from interfaces.api.safety import safe_name
 from interfaces.api import jobs
@@ -111,3 +113,23 @@ async def delete_tree(name: str = Query(...)):
     name = safe_name(name, config.PDF_DIR)
     tree_index.delete_tree_index(name)
     return {"deleted_tree": name}
+
+
+class PaperSourcesIn(BaseModel):
+    sources: list[str]
+
+
+ps_router = APIRouter(prefix="/api/paper-sources", dependencies=[Depends(require_token)])
+
+
+@ps_router.get("")
+async def get_paper_sources():
+    return {"sources": config.PAPER_SOURCES}
+
+
+@ps_router.put("")
+async def put_paper_sources(body: PaperSourcesIn):
+    known = set(await run_in_threadpool(db.list_sources))
+    cleaned = [s for s in body.sources if s in known]
+    config.save_settings({"paper_sources": cleaned})
+    return {"sources": config.PAPER_SOURCES}
