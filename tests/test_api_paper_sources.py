@@ -10,6 +10,7 @@ H = {"X-API-Token": "t0ken"}
 def _client(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "API_TOKEN", "t0ken")
     monkeypatch.setattr(config, "SETTINGS_PATH", tmp_path / "settings.json")
+    (tmp_path / "settings.json").write_text('{"api_token": "t0ken"}', encoding="utf-8")
     monkeypatch.setattr(db, "list_sources", lambda: ["a.pdf", "b.pdf"])
     return TestClient(create_app())
 

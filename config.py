@@ -85,7 +85,7 @@ def _reload_settings() -> None:
     API_HOST = _user_settings.get("api_host", "127.0.0.1")
     API_PORT = _user_settings.get("api_port", 8000)
     API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
-    API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", API_TOKEN))
+    API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
     PAPER_SOURCES = _user_settings.get("paper_sources", [])
 
 
