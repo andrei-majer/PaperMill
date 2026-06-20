@@ -86,6 +86,7 @@
     <table class="data-table">
       <thead><tr><th>Name</th><th>Tree index</th><th></th></tr></thead>
       <tbody>
+        <tr x-show="!sources.length"><td colspan="3" class="empty-state">No sources yet — drop a PDF above to ingest.</td></tr>
         <template x-for="s in sources" :key="s.name">
           <tr>
             <td class="cell-path" x-text="s.name"></td>
@@ -116,7 +117,11 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-header"><div class="card-title" x-text="(sections.find(s=>s.id===current)||{}).title || 'No section selected'"></div>
+      <div class="card-header"><div class="card-title">
+          <span x-text="(sections.find(s=>s.id===current)||{}).title || 'No section selected'"></span>
+          <span x-show="current" class="badge" x-text="wordCount() + ' / ' + targetWords() + ' words'"></span>
+          <span x-show="streaming" class="badge badge-warning badge-pulse">generating…</span>
+        </div>
         <div class="header-actions">
           <input x-model="instructions" placeholder="Instructions (optional)" />
           <button class="btn btn-secondary" @click="draft()" :disabled="streaming">Draft</button>
@@ -134,14 +139,16 @@
   <div class="chat-layout">
     <div class="chat-main-card">
       <div class="chat-messages-log">
+        <p x-show="!messages.length" class="empty-state">Ask a question to search across your sources.</p>
         <template x-for="(m,i) in messages" :key="i">
-          <div :class="m.role==='user'?'chat-rail-label':'chat-pending'"><span x-text="m.text"></span></div>
+          <div :class="m.role==='user'?'chat-rail-label':'chat-pending'" style="white-space:pre-wrap"><span x-text="m.text || (streaming && i===messages.length-1 ? '…' : '')"></span></div>
         </template>
       </div>
       <div class="chat-input-bar">
         <select x-model="mode"><option value="vector">Vector</option><option value="tree">Tree</option><option value="wiki">Wiki</option></select>
         <input x-model="input" @keydown.enter="send()" placeholder="Ask a question…" />
         <button class="btn btn-secondary" @click="inspect()">Inspect</button>
+        <button class="btn btn-danger" x-show="streaming" @click="stop()">Stop</button>
         <button class="btn btn-primary" @click="send()" :disabled="streaming">Send</button>
       </div>
     </div>
@@ -185,6 +192,7 @@
   <div class="table-card"><table class="data-table">
     <thead><tr><th>Key</th><th>Title</th><th>Year</th><th></th></tr></thead>
     <tbody>
+      <tr x-show="!refs.length"><td colspan="4" class="empty-state">No references yet — add a DOI above.</td></tr>
       <template x-for="r in refs" :key="r.key">
         <tr><td x-text="r.key"></td><td class="cell-text" x-text="r.title"></td><td x-text="r.year"></td>
           <td><button class="btn btn-sm btn-remove-staged" @click="del(r.key)">Remove</button></td></tr>
@@ -195,6 +203,18 @@
           <section x-show="$store.app.route==='/scanner'" x-data="scannerView">
   <div class="main-header"><div class="header-title"><h1>Content Scanner</h1><p>Allowlist &amp; quarantine</p></div></div>
   <div class="scanner-layout">
+    <div class="card"><div class="card-header"><div class="card-title">Detection rules</div><span class="badge" x-text="rules.length + ' active'"></span></div>
+      <div class="card-body">
+        <template x-for="r in rules" :key="r.id">
+          <div class="cs-hit">
+            <span class="badge" :class="r.severity==='high'?'badge-danger':'badge-warning'" x-text="r.severity"></span>
+            <span class="cs-hit-kw" x-text="r.category"></span>
+            <span x-text="r.description"></span>
+          </div>
+        </template>
+        <p x-show="!rules.length" class="empty-state">No rules loaded.</p>
+      </div>
+    </div>
     <div class="card"><div class="card-header"><div class="card-title">Allowlist</div></div>
       <div class="card-body">
         <div class="auth-input-row">
@@ -207,6 +227,7 @@
           <div class="cs-hit"><span class="cs-hit-kw" x-text="h"></span>
             <button class="btn btn-sm btn-remove-staged" @click="removeAllow(h)">Remove</button></div>
         </template>
+        <p x-show="!allowlist.length" class="empty-state">Nothing allowlisted.</p>
       </div>
     </div>
     <div class="card"><div class="card-header"><div class="card-title">Quarantine</div></div>
@@ -225,7 +246,9 @@
       <button class="btn btn-primary" @click="downloadDocx()">Download DOCX</button></div></div>
   <div class="table-card"><table class="data-table">
     <thead><tr><th>#</th><th>Label</th><th>File</th></tr></thead>
-    <tbody><template x-for="v in versions" :key="v.version">
+    <tbody>
+      <tr x-show="!versions.length"><td colspan="3" class="empty-state">No versions yet — save one above.</td></tr>
+      <template x-for="v in versions" :key="v.version">
       <tr><td class="cell-num" x-text="v.version"></td><td x-text="v.label"></td><td class="cell-path" x-text="v.filename"></td></tr>
     </template></tbody>
   </table></div>

@@ -18,6 +18,8 @@ document.addEventListener('alpine:init', () => {
         onError: m => { this.streaming=false; this.$store.app.notify('error', m); },
       });
     },
+    wordCount() { return this.text.trim() ? this.text.trim().split(/\s+/).length : 0; },
+    targetWords() { const s = this.sections.find(x => x.id === this.current); return s ? (s.target_words || 0) : 0; },
     draft() { this._stream('/api/draft'); },
     rewrite() { this._stream('/api/rewrite'); },
     abort() { if (this._abort) this._abort.abort(); this.streaming=false; },

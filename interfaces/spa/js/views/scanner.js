@@ -1,6 +1,6 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('scannerView', () => ({
-    rules: {}, allowlist: [], quarantine: [], allow: {file_hash:'', filename:'', reason:''},
+    rules: [], allowlist: [], quarantine: [], allow: {file_hash:'', filename:'', reason:''},
     init() { this.$watch('$store.app.route', r => { if (r==='/scanner') this.load(); }); if (this.$store.app.route==='/scanner') this.load(); },
     async load() {
       try {
