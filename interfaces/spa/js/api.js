@@ -32,3 +32,60 @@ window.API = {
     return _handle(res);
   },
 };
+
+(function() {
+  function parseSSEBuffer(buffer) {
+    const events = [];
+    let idx;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const raw = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+      let ev = 'message', data = '';
+      for (const line of raw.split('\n')) {
+        if (line.startsWith('event:')) ev = line.slice(6).trim();
+        else if (line.startsWith('data:')) data += line.slice(5).trim();
+      }
+      let parsed = data;
+      try { parsed = JSON.parse(data); } catch (_) {}
+      events.push({event: ev, data: parsed});
+    }
+    return {events, rest: buffer};
+  }
+  window.API.parseSSEBuffer = parseSSEBuffer;
+
+  async function _consume(res, handlers) {
+    if (res.status === 401) { Alpine.store('app').setToken(''); throw new ApiError(401, 'Unauthorized'); }
+    if (!res.ok) { let d; try { d = await res.json(); } catch(_) {} throw new ApiError(res.status, (d&&d.detail)||('HTTP '+res.status), d&&d.report); }
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream:true});
+      const {events, rest} = parseSSEBuffer(buf); buf = rest;
+      for (const e of events) handlers(e);
+    }
+  }
+
+  window.API.streamTokens = async function(path, body, {onToken, onDone, onError, signal} = {}) {
+    try {
+      const res = await fetch(path, {method:'POST', headers:_sseHeaders(), body: JSON.stringify(body), signal});
+      await _consume(res, (e) => {
+        if (e.event === 'token' && onToken) onToken(e.data.t || '');
+        else if (e.event === 'done' && onDone) onDone(e.data);
+        else if (e.event === 'error' && onError) onError(e.data && e.data.message);
+      });
+    } catch (err) { if (err.name !== 'AbortError' && onError) onError(err.detail || err.message); }
+  };
+
+  window.API.streamJob = async function(jobId, {onProgress, onDone, onError} = {}) {
+    try {
+      const res = await fetch(`/api/jobs/${jobId}/events`, {headers:_sseHeaders()});
+      await _consume(res, (e) => {
+        if (e.event === 'progress' && onProgress) onProgress(e.data);
+        else if (e.event === 'done' && onDone) onDone(e.data && e.data.result);
+        else if (e.event === 'error' && onError) onError(typeof e.data==='string'?e.data:(e.data&&e.data.message));
+      });
+    } catch (err) { if (onError) onError(err.detail || err.message); }
+  };
+
+  function _sseHeaders() { return {'X-API-Token': Alpine.store('app').token, 'Content-Type':'application/json'}; }
+})();
