@@ -101,6 +101,34 @@
     </table>
   </div>
 </section>
+          <section x-show="$store.app.route==='/write'" x-data="writingView">
+  <div class="main-header"><div class="header-title"><h1>Writing</h1><p>Draft and refine sections</p></div></div>
+  <div class="po-generator-layout">
+    <div class="card">
+      <div class="card-header"><div class="card-title">Sections</div></div>
+      <div class="card-body">
+        <template x-for="s in sections" :key="s.id">
+          <button class="chat-topic-btn" :class="{active: current===s.id}" @click="select(s.id)">
+            <span x-text="s.title"></span>
+            <span class="badge" :class="s.status==='empty'?'badge-warning':'badge-success'" x-text="s.status"></span>
+          </button>
+        </template>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title" x-text="current||'No section selected'"></div>
+        <div class="header-actions">
+          <input x-model="instructions" placeholder="Instructions (optional)" />
+          <button class="btn btn-secondary" @click="draft()" :disabled="streaming">Draft</button>
+          <button class="btn btn-secondary" @click="rewrite()" :disabled="streaming">Rewrite</button>
+          <button class="btn btn-danger" x-show="streaming" @click="abort()">Stop</button>
+          <button class="btn btn-primary" @click="save()" :disabled="streaming">Save</button>
+        </div>
+      </div>
+      <div class="card-body"><textarea class="content-body" x-model="text" rows="24" style="width:100%"></textarea></div>
+    </div>
+  </div>
+</section>
           <section x-show="$store.app.route==='/'" x-data="dashboardView">
             <div class="main-header"><div class="header-title"><h1>Dashboard</h1><p>Overview of your paper</p></div></div>
             <div class="dashboard-layout">
@@ -124,6 +152,7 @@
   <script src="vendor/chart.umd.min.js"></script>
   <script src="js/views/dashboard.js"></script>
   <script src="js/views/sources.js"></script>
+  <script src="js/views/writing.js"></script>
   <script src="js/app.js"></script>
   <script defer src="vendor/alpine.min.js"></script>
   <script src="vendor/lucide.min.js"></script>
