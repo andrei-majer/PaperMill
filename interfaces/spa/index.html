@@ -42,7 +42,10 @@
             </a>
           </template>
         </nav>
-        <div class="sidebar-footer"><span class="copyright">PaperMill</span></div>
+        <div class="sidebar-footer">
+          <button class="btn btn-sm btn-secondary" @click="$store.app.toggleTheme()" x-text="$store.app.theme==='dark' ? '☀ Light' : '☾ Dark'"></button>
+          <span class="copyright">PaperMill</span>
+        </div>
       </aside>
 
       <div class="main-content">
@@ -283,6 +286,7 @@
   <!-- VIEW SCRIPTS: each later task inserts its own <script src="js/views/x.js"></script>
        in this block, BEFORE js/app.js. api.js/auth.js are added in Task 2;
        chart.umd.min.js in Task 4; cytoscape.min.js in Task 8. -->
+  <script src="vendor/marked.min.js"></script>
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
   <script src="vendor/chart.umd.min.js"></script>
