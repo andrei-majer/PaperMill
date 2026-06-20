@@ -299,14 +299,22 @@
   <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div>
     <div class="header-actions"><button class="btn btn-primary" @click="save()">Save</button></div></div>
   <div class="card"><div class="card-body">
-    <template x-for="key in Object.keys(settings)" :key="key">
-      <div class="coefficient-row">
-        <label class="coefficient-label" x-text="key"></label>
-        <template x-if="isSecret(key)">
-          <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
-        </template>
-        <template x-if="!isSecret(key)">
-          <input x-model="settings[key]" />
+    <template x-for="g in groups" :key="g">
+      <div x-show="groupKeys(g).length">
+        <div class="card-title" x-text="g"></div>
+        <template x-for="key in groupKeys(g)" :key="key">
+          <div class="coefficient-row">
+            <label class="coefficient-label" x-text="label(key)"></label>
+            <template x-if="isProvider(key)">
+              <select x-model="settings[key]"><template x-for="p in providers" :key="p"><option :value="p" x-text="p"></option></template></select>
+            </template>
+            <template x-if="!isProvider(key) && isSecret(key)">
+              <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
+            </template>
+            <template x-if="!isProvider(key) && !isSecret(key)">
+              <input x-model="settings[key]" />
+            </template>
+          </div>
         </template>
       </div>
     </template>
