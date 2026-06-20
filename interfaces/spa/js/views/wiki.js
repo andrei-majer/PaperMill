@@ -34,7 +34,7 @@ document.addEventListener('alpine:init', () => {
         style: [{selector:'node', style:{'label':'data(label)'}}, {selector:'edge', style:{'curve-style':'bezier','target-arrow-shape':'triangle'}}],
         layout: {name:'cose'},
       });
-      this._cy.on('tap','node', evt => { const id = evt.target.id(); const meta = this.pages['concepts/'+id] ? 'concepts' : 'entities'; this.openPage(meta, id); });
+      this._cy.on('tap','node', evt => { const d = evt.target.data(); this.openPage(d.kind, d.id); });
     },
     destroyGraph() { if (this._cy) { this._cy.destroy(); this._cy = null; } },
   }));
