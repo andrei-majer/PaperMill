@@ -1,4 +1,5 @@
 # interfaces/api/routers/writing.py
+import re as _re
 from fastapi import APIRouter, Depends, Request, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -6,6 +7,21 @@ from interfaces.api.deps import require_token
 from interfaces.api.streaming import stream_tokens
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+
+
+class OutlineRow(BaseModel):
+    id: str = ""
+    title: str
+    words: int = 1000
+
+
+class OutlineIn(BaseModel):
+    outline: list[OutlineRow]
+
+
+def _slugify(title: str) -> str:
+    s = _re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return s or "section"
 
 
 class SectionIn(BaseModel):
@@ -44,6 +60,24 @@ async def put_section(section_id: str, body: SectionIn):
 async def outline():
     from core.paper_structure import _load_outline
     return [{"id": sid, "title": t, "words": w} for sid, t, w in await run_in_threadpool(_load_outline)]
+
+
+@router.put("/outline")
+async def put_outline(body: OutlineIn):
+    from core.paper_structure import save_outline, _validate_section_id
+    rows, seen = [], set()
+    for i, row in enumerate(body.outline):
+        sid = row.id.strip() or _slugify(row.title)
+        try:
+            sid = _validate_section_id(sid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if sid in seen:
+            raise HTTPException(status_code=400, detail=f"Duplicate section id: {sid}")
+        seen.add(sid)
+        rows.append((sid, row.title, int(row.words)))
+    await run_in_threadpool(save_outline, rows)
+    return [{"id": s, "title": t, "words": w} for s, t, w in rows]
 
 
 def _retrieve_for(section_or_query: str):
