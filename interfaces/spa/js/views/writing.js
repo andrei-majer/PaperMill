@@ -21,6 +21,6 @@ document.addEventListener('alpine:init', () => {
     draft() { this._stream('/api/draft'); },
     rewrite() { this._stream('/api/rewrite'); },
     abort() { if (this._abort) this._abort.abort(); this.streaming=false; },
-    async save() { try { await API.req('PUT','/api/sections/'+this.current, {text: this.text}); this.$store.app.notify('success','Saved'); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
+    async save() { if (!this.current) { this.$store.app.notify('error','Select a section first'); return; } try { await API.req('PUT','/api/sections/'+this.current, {text: this.text}); this.$store.app.notify('success','Saved'); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
   }));
 });

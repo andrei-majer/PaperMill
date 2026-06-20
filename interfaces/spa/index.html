@@ -116,7 +116,7 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-header"><div class="card-title" x-text="current||'No section selected'"></div>
+      <div class="card-header"><div class="card-title" x-text="(sections.find(s=>s.id===current)||{}).title || 'No section selected'"></div>
         <div class="header-actions">
           <input x-model="instructions" placeholder="Instructions (optional)" />
           <button class="btn btn-secondary" @click="draft()" :disabled="streaming">Draft</button>
