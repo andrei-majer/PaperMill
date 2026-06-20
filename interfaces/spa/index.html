@@ -178,6 +178,79 @@
       <div class="card-body"><pre class="docs-pre" x-text="pageMarkdown || 'Click a node to view its page.'"></pre></div></div>
   </div>
 </section>
+          <section x-show="$store.app.route==='/biblio'" x-data="biblioView">
+  <div class="main-header"><div class="header-title"><h1>Bibliography</h1><p>References by DOI</p></div>
+    <div class="header-actions"><input x-model="doi" placeholder="10.xxxx/yyyy" @keydown.enter="add()" />
+      <button class="btn btn-primary" @click="add()" :disabled="busy">Add</button></div></div>
+  <div class="table-card"><table class="data-table">
+    <thead><tr><th>Key</th><th>Title</th><th>Year</th><th></th></tr></thead>
+    <tbody>
+      <template x-for="r in refs" :key="r.key">
+        <tr><td x-text="r.key"></td><td class="cell-text" x-text="r.title"></td><td x-text="r.year"></td>
+          <td><button class="btn btn-sm btn-remove-staged" @click="del(r.key)">Remove</button></td></tr>
+      </template>
+    </tbody>
+  </table></div>
+</section>
+          <section x-show="$store.app.route==='/scanner'" x-data="scannerView">
+  <div class="main-header"><div class="header-title"><h1>Content Scanner</h1><p>Allowlist &amp; quarantine</p></div></div>
+  <div class="scanner-layout">
+    <div class="card"><div class="card-header"><div class="card-title">Allowlist</div></div>
+      <div class="card-body">
+        <div class="auth-input-row">
+          <input x-model="allow.file_hash" placeholder="file hash" />
+          <input x-model="allow.filename" placeholder="filename" />
+          <input x-model="allow.reason" placeholder="reason" />
+          <button class="btn btn-primary" @click="addAllow()">Add</button>
+        </div>
+        <template x-for="h in allowlist" :key="h">
+          <div class="cs-hit"><span class="cs-hit-kw" x-text="h"></span>
+            <button class="btn btn-sm btn-remove-staged" @click="removeAllow(h)">Remove</button></div>
+        </template>
+      </div>
+    </div>
+    <div class="card"><div class="card-header"><div class="card-title">Quarantine</div></div>
+      <div class="card-body">
+        <template x-for="q in quarantine" :key="q"><div class="cs-hit"><span class="cs-hit-file" x-text="q"></span></div></template>
+        <p x-show="!quarantine.length">Nothing quarantined.</p>
+      </div>
+    </div>
+  </div>
+</section>
+          <section x-show="$store.app.route==='/export'" x-data="exportView">
+  <div class="main-header"><div class="header-title"><h1>Export &amp; Versioning</h1><p>Snapshots and DOCX</p></div>
+    <div class="header-actions"><input x-model="label" placeholder="version label" />
+      <button class="btn btn-secondary" @click="makeVersion()">Save version</button>
+      <button class="btn btn-primary" @click="downloadDocx()">Download DOCX</button></div></div>
+  <div class="table-card"><table class="data-table">
+    <thead><tr><th>#</th><th>Label</th><th>File</th></tr></thead>
+    <tbody><template x-for="v in versions" :key="v.version">
+      <tr><td class="cell-num" x-text="v.version"></td><td x-text="v.label"></td><td class="cell-path" x-text="v.filename"></td></tr>
+    </template></tbody>
+  </table></div>
+  <div class="card"><div class="card-header"><div class="card-title">Diff</div>
+    <div class="header-actions"><input type="number" x-model.number="diffA" placeholder="a" style="width:5rem" />
+      <input type="number" x-model.number="diffB" placeholder="b" style="width:5rem" />
+      <button class="btn btn-sm" @click="showDiff()">Compare</button></div></div>
+    <div class="card-body"><pre class="docs-pre" x-text="diff"></pre></div></div>
+</section>
+          <section x-show="$store.app.route==='/settings'" x-data="settingsView">
+  <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div>
+    <div class="header-actions"><button class="btn btn-primary" @click="save()">Save</button></div></div>
+  <div class="card"><div class="card-body">
+    <template x-for="key in Object.keys(settings)" :key="key">
+      <div class="coefficient-row">
+        <label class="coefficient-label" x-text="key"></label>
+        <template x-if="isSecret(key)">
+          <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
+        </template>
+        <template x-if="!isSecret(key)">
+          <input x-model="settings[key]" />
+        </template>
+      </div>
+    </template>
+  </div></div>
+</section>
         </main>
       </div>
     </div>
@@ -195,6 +268,10 @@
   <script src="js/views/chat.js"></script>
   <script src="vendor/cytoscape.min.js"></script>
   <script src="js/views/wiki.js"></script>
+  <script src="js/views/bibliography.js"></script>
+  <script src="js/views/scanner.js"></script>
+  <script src="js/views/export.js"></script>
+  <script src="js/views/settings.js"></script>
   <script src="js/app.js"></script>
   <script defer src="vendor/alpine.min.js"></script>
   <script src="vendor/lucide.min.js"></script>
