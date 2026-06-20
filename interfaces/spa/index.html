@@ -211,7 +211,8 @@
     </div>
     <div class="card"><div class="card-header"><div class="card-title">Quarantine</div></div>
       <div class="card-body">
-        <template x-for="q in quarantine" :key="q"><div class="cs-hit"><span class="cs-hit-file" x-text="q"></span></div></template>
+        <template x-for="q in quarantine" :key="q"><div class="cs-hit"><span class="cs-hit-file" x-text="q"></span>
+          <button class="btn btn-sm" @click="release(q)">Release</button></div></template>
         <p x-show="!quarantine.length">Nothing quarantined.</p>
       </div>
     </div>
