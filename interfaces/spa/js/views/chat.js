@@ -15,6 +15,7 @@ document.addEventListener('alpine:init', () => {
     },
     async inspect() {
       const q = this.input.trim(); if (!q) return;
+      this.chunks = [];
       try { this.chunks = await API.req('POST','/api/retrieve', {query:q, mode:this.mode}); }
       catch(e){ this.$store.app.notify('error', e.message); }
     },
