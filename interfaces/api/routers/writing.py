@@ -82,7 +82,8 @@ async def put_outline(body: OutlineIn):
 
 def _retrieve_for(section_or_query: str):
     from core.retrieval import search
-    return search(section_or_query)
+    import config
+    return search(section_or_query, source_filter=config.PAPER_SOURCES or None)
 
 
 def _build_draft_iter(section_id: str, instructions: str):
