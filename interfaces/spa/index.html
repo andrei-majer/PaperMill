@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaperMill</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>[x-cloak]{display:none!important}.toast-stack{position:fixed;top:1rem;right:1rem;z-index:9999;display:flex;flex-direction:column;gap:.5rem}</style>
+</head>
+<body x-data x-cloak>
+  <!-- Auth gate (Task 2 fills logic) -->
+  <template x-if="!$store.app.token">
+    <div id="auth-gate"></div>
+  </template>
+
+  <!-- App -->
+  <template x-if="$store.app.token">
+    <div class="app-container">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="brand-name">PaperMill</div>
+          <div class="brand-sub">RAG authoring</div>
+        </div>
+        <nav class="nav-menu">
+          <template x-for="item in $store.app.nav" :key="item.route">
+            <a class="nav-item" :class="{active: $store.app.route===item.route}"
+               :href="'#'+item.route">
+              <i :data-lucide="item.icon"></i><span x-text="item.label"></span>
+            </a>
+          </template>
+        </nav>
+        <div class="sidebar-footer"><span class="copyright">PaperMill</span></div>
+      </aside>
+
+      <div class="main-content">
+        <!-- toasts -->
+        <div class="toast-stack">
+          <template x-for="n in $store.app.notifications" :key="n.id">
+            <div class="badge" :class="'badge-'+(n.level==='error'?'danger':n.level)"
+                 x-text="n.message" @click="$store.app.dismiss(n.id)"></div>
+          </template>
+        </div>
+        <main>
+          <!-- VIEW SECTIONS: each later task inserts its own
+               <section x-show="$store.app.route==='/x'" x-data="xView">…</section> here. -->
+        </main>
+      </div>
+    </div>
+  </template>
+
+  <!-- VIEW SCRIPTS: each later task inserts its own <script src="js/views/x.js"></script>
+       in this block, BEFORE js/app.js. api.js/auth.js are added in Task 2;
+       chart.umd.min.js in Task 4; cytoscape.min.js in Task 8. -->
+  <script src="js/app.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+  <script src="vendor/lucide.min.js"></script>
+</body>
+</html>
