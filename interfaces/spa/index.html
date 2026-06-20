@@ -53,7 +53,7 @@
                  x-text="n.message" @click="$store.app.dismiss(n.id)"></div>
           </template>
         </div>
-        <main>
+        <main x-effect="$store.app.route; $nextTick(()=>window.lucide&&lucide.createIcons())">
           <!-- VIEW SECTIONS: each later task inserts its own
                <section x-show="$store.app.route==='/x'" x-data="xView">…</section> here. -->
           <section x-show="$store.app.route==='/sources'" x-data="sourcesView">
