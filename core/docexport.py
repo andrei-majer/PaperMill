@@ -170,8 +170,8 @@ def export_section(section_id: str, output_path: Path) -> Path:
     return output_path
 
 
-def export_full_paper(output_path: Path) -> Path:
-    """Assemble all drafted sections into a single .docx."""
+def export_full_paper(output_path: Path, section_ids: "list[str] | None" = None) -> Path:
+    """Assemble drafted sections into a single .docx (all, or a subset)."""
     doc = _create_base_document()
 
     # Title page
@@ -185,7 +185,10 @@ def export_full_paper(output_path: Path) -> Path:
 
     sections_written = 0
     first_section = True
+    selected = set(section_ids) if section_ids else None
     for section_id, title, _ in _load_outline():
+        if selected is not None and section_id not in selected:
+            continue
         section = load_section(section_id)
         if not section:
             continue
