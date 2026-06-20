@@ -3,10 +3,12 @@ document.addEventListener('alpine:init', () => {
     settings: {}, secretKeys: ['anthropic_api_key','openai_api_key','openrouter_api_key','embedding_api_key','api_token'],
     secretEdits: {},
     providers: ['ollama','claude','openai','openrouter','lmstudio'],
+    embeddingProviders: ['local','ollama','openai'],
     groups: ['Providers & models','API keys','Export & server','Other'],
     init() { this.$watch('$store.app.route', r => { if (r==='/settings') this.load(); }); if (this.$store.app.route==='/settings') this.load(); },
     isSecret(k) { return this.secretKeys.includes(k); },
     isProvider(k) { return k==='llm_provider' || k==='embedding_provider'; },
+    providerOptions(key) { return key === 'embedding_provider' ? this.embeddingProviders : this.providers; },
     label(k) { return k.replace(/_/g,' ').replace(/\b\w/g, c=>c.toUpperCase()); },
     group(k) {
       if (this.isProvider(k) || k.endsWith('_model')) return 'Providers & models';

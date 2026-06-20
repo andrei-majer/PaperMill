@@ -306,7 +306,7 @@
           <div class="coefficient-row">
             <label class="coefficient-label" x-text="label(key)"></label>
             <template x-if="isProvider(key)">
-              <select x-model="settings[key]"><template x-for="p in providers" :key="p"><option :value="p" x-text="p"></option></template></select>
+              <select x-model="settings[key]"><template x-for="p in providerOptions(key)" :key="p"><option :value="p" x-text="p"></option></template></select>
             </template>
             <template x-if="!isProvider(key) && isSecret(key)">
               <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
