@@ -1,6 +1,7 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('chatView', () => ({
-    messages: [], input: '', mode: 'vector', streaming: false, chunks: [], _abort: null,
+    messages: [], input: '', mode: 'vector', streaming: false, chunks: [], _abort: null, scopeCount: 0,
+    async init() { try { this.scopeCount = (await API.req('GET','/api/paper-sources')).sources.length; } catch(_){} },
     send() {
       const q = this.input.trim(); if (!q || this.streaming) return;
       this.messages.push({role:'user', text:q});
