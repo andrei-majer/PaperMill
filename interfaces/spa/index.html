@@ -217,8 +217,23 @@
     </div></div>
   <template x-if="progress"><div class="card"><div class="card-body"><div x-text="progress.message"></div><progress :value="progress.current" :max="progress.total||1"></progress></div></div></template>
   <div class="dashboard-layout">
-    <div class="card"><div class="card-header"><div class="card-title">Graph</div></div>
-      <div class="card-body"><div x-ref="graph" style="height:480px"></div></div></div>
+    <div class="card"><div class="card-header"><div class="card-title">Graph</div>
+      <div class="header-actions wiki-toolbar">
+        <input x-model="searchQuery" @keydown.enter="search()" placeholder="Find node…" style="max-width:150px" />
+        <label class="wiki-filter"><input type="checkbox" x-model="show.docs" @change="applyFilters()"> Docs</label>
+        <label class="wiki-filter"><input type="checkbox" x-model="show.concepts" @change="applyFilters()"> Concepts</label>
+        <label class="wiki-filter"><input type="checkbox" x-model="show.entities" @change="applyFilters()"> Entities</label>
+        <label class="wiki-filter"><input type="checkbox" x-model="hideOrphans" @change="applyFilters()"> Hide orphans</label>
+        <button class="btn btn-sm btn-secondary" @click="fit()">Fit</button>
+        <button class="btn btn-sm btn-secondary" @click="relayout()">Re-layout</button>
+      </div></div>
+      <div class="card-body">
+        <div class="wiki-legend">
+          <span><i class="lg-dot lg-doc"></i>Document</span>
+          <span><i class="lg-dot lg-concept"></i>Concept</span>
+          <span><i class="lg-dot lg-entity"></i>Entity</span>
+        </div>
+        <div x-ref="graph" style="height:480px"></div></div></div>
     <div class="card"><div class="card-header"><div class="card-title">Page</div></div>
       <div class="card-body"><div class="docs-pre" x-html="renderMd(pageMarkdown) || 'Click a node to view its page.'"></div></div></div>
   </div>

@@ -2070,3 +2070,13 @@ table tbody tr:last-child td { border-bottom: none; }
    .btn { display: inline-flex } otherwise override the UA's [hidden] style
    (this kept the reindex Cancel button visible at rest). */
 [hidden] { display: none !important; }
+
+/* Wiki graph toolbar + legend */
+.wiki-toolbar { flex-wrap: wrap; gap: .4rem; align-items: center; }
+.wiki-filter { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; white-space: nowrap; }
+.wiki-legend { display: flex; gap: 1rem; margin-bottom: .5rem; font-size: .8rem; color: var(--text-muted, #64748b); }
+.wiki-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.lg-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.lg-dot.lg-doc { background: #6366f1; border-radius: 3px; }
+.lg-dot.lg-concept { background: #0ea5e9; }
+.lg-dot.lg-entity { background: #10b981; }
