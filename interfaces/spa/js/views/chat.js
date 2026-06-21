@@ -31,7 +31,7 @@ document.addEventListener('alpine:init', () => {
       API.streamTokens('/api/chat', {question:q, mode:this.mode}, {
         signal: this._abort.signal,
         onToken: t => { this.messages[idx].text += t; this._scroll(); },
-        onDone: () => { this.streaming=false; this._icons(); },
+        onDone: (meta) => { this.streaming=false; if (meta) this.messages[idx].meta = meta; this._icons(); },
         onError: m => { this.streaming=false; this.$store.app.notify('error', m); },
       });
     },

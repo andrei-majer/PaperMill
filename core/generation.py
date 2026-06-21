@@ -381,18 +381,24 @@ def rewrite_section(
 
 # ── Streaming generation ──────────────────────────────────────────────────
 
-def _generate_stream(model: str, system: str, messages: list[dict], max_tokens: int = 4096) -> Iterator[str]:
-    """Yield text deltas from the configured provider. Additive; does not touch _generate."""
+def _generate_stream(model: str, system: str, messages: list[dict], max_tokens: int = 4096,
+                     stats: dict | None = None) -> Iterator[str]:
+    """Yield text deltas from the configured provider. Additive; does not touch _generate.
+
+    If ``stats`` is provided, the streamer fills it with inference telemetry where
+    the provider exposes it: ``tokens`` (completion token count) and, for Ollama,
+    ``eval_ns`` (generation duration in nanoseconds, for exact tok/s).
+    """
     provider = config.LLM_PROVIDER
     if provider == "ollama":
-        return _stream_ollama(model, system, messages, max_tokens)
+        return _stream_ollama(model, system, messages, max_tokens, stats)
     if provider == "claude":
-        return _stream_claude(model, system, messages, max_tokens)
+        return _stream_claude(model, system, messages, max_tokens, stats)
     # openai, openrouter, lmstudio are OpenAI-compatible
-    return _stream_openai_compat(model, system, messages, max_tokens)
+    return _stream_openai_compat(model, system, messages, max_tokens, stats)
 
 
-def _stream_ollama(model, system, messages, max_tokens) -> Iterator[str]:
+def _stream_ollama(model, system, messages, max_tokens, stats=None) -> Iterator[str]:
     payload = json.dumps({
         "model": model, "stream": True,
         "messages": [{"role": "system", "content": system}] + messages,
@@ -410,6 +416,9 @@ def _stream_ollama(model, system, messages, max_tokens) -> Iterator[str]:
             if piece:
                 yield piece
             if obj.get("done"):
+                if stats is not None:
+                    stats["tokens"] = obj.get("eval_count")
+                    stats["eval_ns"] = obj.get("eval_duration")
                 break
 
 
@@ -422,22 +431,29 @@ def _openai_client():
     return OpenAI(api_key=config.OPENAI_API_KEY, base_url=(config.OPENAI_BASE_URL or None))
 
 
-def _stream_openai_compat(model, system, messages, max_tokens) -> Iterator[str]:
+def _stream_openai_compat(model, system, messages, max_tokens, stats=None) -> Iterator[str]:
     client = _openai_client()
     stream = client.chat.completions.create(
         model=model, max_tokens=max_tokens, stream=True,
         messages=[{"role": "system", "content": system}] + messages,
     )
     for chunk in stream:
+        if not chunk.choices:
+            continue
         piece = chunk.choices[0].delta.content
         if piece:
             yield piece
 
 
-def _stream_claude(model, system, messages, max_tokens) -> Iterator[str]:
+def _stream_claude(model, system, messages, max_tokens, stats=None) -> Iterator[str]:
     import anthropic
     client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
     with client.messages.stream(model=model, max_tokens=max_tokens, system=system, messages=messages) as stream:
         for text in stream.text_stream:
             if text:
                 yield text
+        if stats is not None:
+            try:
+                stats["tokens"] = stream.get_final_message().usage.output_tokens
+            except Exception:
+                pass

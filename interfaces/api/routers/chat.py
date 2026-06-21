@@ -25,20 +25,44 @@ def _retrieve(query: str, mode: str):
 
 
 def _build_chat_iter(question: str, mode: str):
+    import time
+    import config
     from core.generation import _get_model, _generate_stream, get_prompt, format_chunks_as_context
     chunks = _retrieve(question, mode)
     user = get_prompt("chat_context_template").format(
         context=format_chunks_as_context(chunks, for_chat=True) if chunks else "No reference material available.",
         question=question,
     )
-    acc = []
+    model = _get_model("draft")
+    provider = config.LLM_PROVIDER
+    acc, stats, timing = [], {}, {}
 
     def gen():
-        for piece in _generate_stream(_get_model("draft"), get_prompt("chat_system_prompt"),
-                                      [{"role": "user", "content": user}], max_tokens=4096):
+        for piece in _generate_stream(model, get_prompt("chat_system_prompt"),
+                                      [{"role": "user", "content": user}], max_tokens=4096, stats=stats):
+            if "t0" not in timing:
+                timing["t0"] = time.monotonic()
             acc.append(piece); yield piece
+        timing["t1"] = time.monotonic()
 
-    return gen(), (lambda: {"text": "".join(acc)})
+    def done():
+        text = "".join(acc)
+        tokens = stats.get("tokens")
+        exact = tokens is not None
+        if not exact:                                   # provider gave no count — rough estimate
+            tokens = max(1, round(len(text) / 4))
+        eval_ns = stats.get("eval_ns")
+        elapsed = (timing["t1"] - timing["t0"]) if "t0" in timing and "t1" in timing else 0
+        if eval_ns:                                     # Ollama: exact generation duration
+            secs = eval_ns / 1e9
+            tps = round(tokens / secs) if secs else None
+        elif elapsed > 0:                               # fallback: wall-clock tok/s
+            tps = round(tokens / elapsed)
+        else:
+            tps = None
+        return {"text": text, "model": f"{provider}/{model}", "tokens": tokens, "tps": tps, "exact": exact}
+
+    return gen(), done
 
 
 @router.post("/chat")
