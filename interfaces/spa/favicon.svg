@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <rect width="24" height="24" rx="5" fill="#0d8f83"/>
+  <g fill="#ffffff" transform="translate(3.6 3.6) scale(0.7)">
+    <path d="M12 11.2 V3 Q19 3 19 10 Z"/>
+    <path d="M12.8 12 H21 Q21 19 14 19 Z"/>
+    <path d="M12 12.8 V21 Q5 21 5 14 Z"/>
+    <path d="M11.2 12 H3 Q3 5 10 5 Z"/>
+    <circle cx="12" cy="12" r="1.7"/>
+  </g>
+</svg>
