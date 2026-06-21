@@ -19,7 +19,9 @@ def _retrieve(query: str, mode: str):
         from core.tree_retrieval import tree_search; return tree_search(query)
     if mode == "wiki":
         from core.wiki_retrieval import wiki_search; return wiki_search(query)
-    from core.retrieval import search; return search(query)
+    from core.retrieval import search
+    import config
+    return search(query, source_filter=config.PAPER_SOURCES or None)
 
 
 def _build_chat_iter(question: str, mode: str):

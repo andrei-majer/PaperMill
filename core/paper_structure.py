@@ -77,9 +77,10 @@ def _load_outline() -> list[tuple[str, str, int]]:
 
 
 def save_outline(outline: list[tuple[str, str, int]]) -> None:
-    """Persist the paper outline to settings."""
+    """Persist the paper outline to settings and refresh the in-process cache."""
     serialized = [{"id": sid, "title": title, "words": words} for sid, title, words in outline]
     save_settings({"paper_outline": serialized})
+    _rebuild_index()
 
 
 def add_section(section_id: str, title: str, words: int, after: str | None = None) -> None:

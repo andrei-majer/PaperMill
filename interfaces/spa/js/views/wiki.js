@@ -1,12 +1,14 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('wikiView', () => ({
-    pages: {}, estimate: null, pageMarkdown: '', progress: null, _cy: null,
+    pages: {}, estimate: null, pageMarkdown: '', progress: null, counts: {nodes:0, edges:0}, _cy: null,
     init() { this.$watch('$store.app.route', r => { if (r==='/wiki') this.load(); else this.destroyGraph(); }); if (this.$store.app.route==='/wiki') this.load(); },
     async load() {
       try {
         this.pages = await API.req('GET','/api/wiki/pages');
         const g = await API.req('GET','/api/wiki/graph');
+        this.counts = {nodes: g.nodes.length, edges: g.edges.length};
         this.$nextTick(() => this.mountGraph(g));
+        this.getEstimate();
       } catch(e){ this.$store.app.notify('error', e.message); }
     },
     async getEstimate() { try { const r = await API.req('GET','/api/wiki/estimate'); this.estimate = r.estimate; } catch(e){ this.$store.app.notify('error', e.message); } },

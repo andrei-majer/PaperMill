@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from interfaces.api.deps import require_token
+import config
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
@@ -22,4 +23,4 @@ async def retrieve(body: RetrieveIn):
         from core.wiki_retrieval import wiki_search
         return await run_in_threadpool(wiki_search, body.query, body.source_filter)
     from core.retrieval import search
-    return await run_in_threadpool(lambda: search(body.query, source_filter=body.source_filter))
+    return await run_in_threadpool(lambda: search(body.query, source_filter=(body.source_filter or config.PAPER_SOURCES or None)))

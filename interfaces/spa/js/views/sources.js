@@ -1,8 +1,23 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('sourcesView', () => ({
-    sources: [], staged: [], progress: null,
+    sources: [], staged: [], progress: null, paperSources: [],
     init() { this.$watch('$store.app.route', r => { if (r==='/sources') this.load(); }); if (this.$store.app.route==='/sources') this.load(); },
-    async load() { try { this.sources = await API.req('GET','/api/sources'); } catch(e){ this.$store.app.notify('error', e.message); } },
+    async load() {
+      try {
+        this.sources = await API.req('GET','/api/sources');
+        this.paperSources = (await API.req('GET','/api/paper-sources')).sources;
+      } catch(e){ this.$store.app.notify('error', e.message); }
+    },
+    inPaper(name) { return this.paperSources.includes(name); },
+    async togglePaper(name) {
+      const next = this.inPaper(name) ? this.paperSources.filter(n=>n!==name) : [...this.paperSources, name];
+      try { this.paperSources = (await API.req('PUT','/api/paper-sources', {sources: next})).sources; }
+      catch(e){ this.$store.app.notify('error', e.message); }
+    },
+    async useAllSources() {
+      try { this.paperSources = (await API.req('PUT','/api/paper-sources', {sources: []})).sources; }
+      catch(e){ this.$store.app.notify('error', e.message); }
+    },
     stage(fileList) { this.staged = Array.from(fileList); },
     async ingest() {
       if (!this.staged.length) return;

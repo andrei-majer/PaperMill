@@ -61,6 +61,9 @@ def _include_routers(app: FastAPI) -> None:
     from interfaces.api.routers.sources import router as sources_router
     app.include_router(sources_router)
 
+    from interfaces.api.routers.sources import ps_router as paper_sources_router
+    app.include_router(paper_sources_router)
+
     from interfaces.api.routers.retrieval import router as retrieval_router
     app.include_router(retrieval_router)
 

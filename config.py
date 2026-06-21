@@ -57,6 +57,7 @@ def _reload_settings() -> None:
     global LLM_PROVIDER, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
     global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
     global API_HOST, API_PORT, API_CORS_ORIGINS, API_TOKEN
+    global PAPER_SOURCES
     _user_settings = _load_settings()
     PAPER_TITLE = _user_settings.get(
         "paper_title",
@@ -85,6 +86,7 @@ def _reload_settings() -> None:
     API_PORT = _user_settings.get("api_port", 8000)
     API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
     API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
+    PAPER_SOURCES = _user_settings.get("paper_sources", [])
 
 
 # ── Paper ─────────────────────────────────────────────────────────────────
@@ -109,6 +111,8 @@ for d in (PDF_DIR, LANCEDB_DIR, VERSIONS_DIR, SECTIONS_DIR, TREE_INDEX_DIR,
 
 # ── LanceDB ────────────────────────────────────────────────────────────────
 LANCE_TABLE_NAME = "chunks"
+
+PAPER_SOURCES = _user_settings.get("paper_sources", [])
 
 # ── Embeddings ─────────────────────────────────────────────────────────────
 EMBEDDING_PROVIDER = _user_settings.get("embedding_provider", "local")

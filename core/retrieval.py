@@ -11,6 +11,19 @@ from core.scanner import scan_text, load_scan_history, load_rules_version, Threa
 logger = logging.getLogger(__name__)
 
 
+def _source_clause(source_filter) -> str | None:
+    """Build a SQL source restriction from a str, list[str], or None."""
+    if not source_filter:
+        return None
+    if isinstance(source_filter, str):
+        return f"source_pdf = '{_sql_escape(source_filter)}'"
+    names = [n for n in source_filter if n]
+    if not names:
+        return None
+    joined = ", ".join(f"'{_sql_escape(n)}'" for n in names)
+    return f"source_pdf IN ({joined})"
+
+
 def _log_retrieval_flag(query: str, chunk: dict, threats: list[Threat]) -> None:
     """Append a retrieval-flag entry to the retrieval_flags.log file."""
     log_path = config.REPORTS_DIR / "retrieval_flags.log"
@@ -27,14 +40,14 @@ def _log_retrieval_flag(query: str, chunk: dict, threats: list[Threat]) -> None:
 def search(
     query: str,
     top_k: int = 8,
-    source_filter: str | None = None,
+    source_filter: "str | list[str] | None" = None,
 ) -> list[dict]:
     """Search for chunks relevant to a query.
 
     Args:
         query: Natural language query.
         top_k: Number of results to return.
-        source_filter: Optional PDF filename to restrict search to.
+        source_filter: Optional PDF filename, or list of filenames, to restrict search to.
 
     Returns:
         List of dicts with keys: text, source_pdf, page_start, page_end,
@@ -57,16 +70,15 @@ def search(
     # Check if table schema has safety_flag column (may be absent in legacy tables)
     has_safety_flag = "safety_flag" in table.schema.names
 
+    src_clause = _source_clause(source_filter)
     if has_safety_flag:
         safety_filter = "safety_flag = '' OR safety_flag IS NULL"
-        if source_filter:
-            escaped_filter = _sql_escape(source_filter)
-            results = results.where(f"source_pdf = '{escaped_filter}' AND ({safety_filter})")
+        if src_clause:
+            results = results.where(f"({src_clause}) AND ({safety_filter})")
         else:
             results = results.where(safety_filter)
-    elif source_filter:
-        escaped_filter = _sql_escape(source_filter)
-        results = results.where(f"source_pdf = '{escaped_filter}'")
+    elif src_clause:
+        results = results.where(src_clause)
 
     df = results.to_pandas()
 
