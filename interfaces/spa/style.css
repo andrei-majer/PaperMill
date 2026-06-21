@@ -250,6 +250,12 @@ a:hover {
     stroke-width: 2px;
 }
 
+.logo-icon svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+}
+
 .logo-text {
     display: flex;
     flex-direction: column;
