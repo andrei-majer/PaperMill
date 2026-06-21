@@ -9,7 +9,7 @@ H = {"X-API-Token": "t0ken"}
 def test_export_docx(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "API_TOKEN", "t0ken")
     from core import docexport
-    def fake_export(out: Path) -> Path:
+    def fake_export(out: Path, section_ids=None) -> Path:
         out.write_bytes(b"PK\x03\x04docx"); return out
     monkeypatch.setattr(docexport, "export_full_paper", fake_export)
     c = TestClient(create_app())
