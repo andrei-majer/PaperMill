@@ -39,5 +39,8 @@ document.addEventListener('alpine:init', () => {
 window.renderMd = function(text) {
   if (!text) return '';
   let html = window.marked ? marked.parse(text, {breaks:true}) : text;
+  // Sanitize: content can derive from ingested PDFs (chat answers, wiki pages),
+  // an untrusted source — strip <script>, on* handlers, etc. before x-html injection.
+  if (window.DOMPurify) html = DOMPurify.sanitize(html, {USE_PROFILES: {html: true}});
   return html.replace(/\[Ref (\d+)\]/g, '<a href="#ref-$1" class="cite">[Ref $1]</a>');
 };
