@@ -36,6 +36,10 @@ data/chat_history.json
 data/settings.json
 data/tree_indexes/
 data/wiki/
+# User-curated state (bibliography + scanner allowlist). scanner_rules.json is
+# app config and stays tracked.
+data/references.json
+data/scanner_allowlist.json
 
 # Project notes
 TODO.md
