@@ -168,33 +168,66 @@
   </div>
 </section>
           <section x-show="$store.app.route==='/chat'" x-data="chatView">
-  <div class="main-header"><div class="header-title"><h1>Chat</h1><p>Ask across your sources<span x-show="scopeCount" x-text="' · scoped to '+scopeCount+' sources'"></span></p></div></div>
-  <div class="chat-layout">
-    <div class="chat-main-card">
-      <div class="chat-messages-log">
-        <p x-show="!messages.length" class="empty-state">Ask a question to search across your sources.</p>
+  <div class="main-header">
+    <div class="header-title"><h1>Chat</h1><p>Ask across your sources</p></div>
+    <div class="header-actions">
+      <span class="scope-chip" x-show="scopeCount" x-text="'scoped · '+scopeCount+' sources'"></span>
+      <button class="btn btn-sm btn-ghost" x-show="messages.length" @click="clearChat()">Clear</button>
+    </div>
+  </div>
+  <div class="chat-shell" :class="{'chunks-open': showChunks}">
+    <div class="chat-main">
+      <div class="chat-log" x-ref="log">
+        <div class="chat-empty" x-show="!messages.length">
+          <div class="chat-empty-mark"><i data-lucide="compass"></i></div>
+          <h2>Ask across your sources</h2>
+          <p>Grounded answers with citations from your ingested documents.</p>
+          <div class="chat-suggestions">
+            <template x-for="(s,i) in suggestions" :key="i">
+              <button class="suggestion" @click="ask(s)" x-text="s"></button>
+            </template>
+          </div>
+        </div>
         <template x-for="(m,i) in messages" :key="i">
-          <div :class="m.role==='user'?'chat-rail-label':'chat-pending'">
-  <span x-show="m.role==='user'" style="white-space:pre-wrap" x-text="m.text"></span>
-  <div x-show="m.role==='assistant'" x-html="renderMd(m.text) || (streaming && i===messages.length-1 ? '…' : '')"></div>
-</div>
+          <div class="msg" :class="m.role==='user' ? 'msg-user' : 'msg-ai'">
+            <div class="msg-avatar"><i :data-lucide="m.role==='user' ? 'user' : 'compass'"></i></div>
+            <div class="msg-bubble">
+              <span x-show="m.role==='user'" class="msg-usertext" x-text="m.text"></span>
+              <div x-show="m.role==='assistant' && m.text" class="msg-md" x-html="renderMd(m.text)"></div>
+              <div class="typing" x-show="m.role==='assistant' && !m.text && streaming && i===messages.length-1"><span></span><span></span><span></span></div>
+            </div>
+          </div>
         </template>
       </div>
-      <div class="chat-input-bar">
-        <select x-model="mode"><option value="vector">Vector</option><option value="tree">Tree</option><option value="wiki">Wiki</option></select>
-        <input x-model="input" @keydown.enter="send()" placeholder="Ask a question…" />
-        <button class="btn btn-secondary" @click="inspect()">Inspect</button>
-        <button class="btn btn-danger" x-show="streaming" @click="stop()">Stop</button>
-        <button class="btn btn-primary" @click="send()" :disabled="streaming">Send</button>
-        <button class="btn btn-sm" @click="clearChat()">Clear</button>
+      <div class="composer">
+        <div class="composer-modes">
+          <template x-for="mo in modes" :key="mo.v">
+            <button class="mode-pill" :class="{active: mode===mo.v}" @click="mode=mo.v" x-text="mo.l"></button>
+          </template>
+        </div>
+        <div class="composer-row">
+          <textarea x-ref="input" x-model="input" rows="1" placeholder="Ask a question…  (Enter to send, Shift+Enter for newline)" @keydown.enter="onEnter($event)" @input="autosize($event)"></textarea>
+          <button class="btn btn-ghost btn-icon" @click="inspect()" title="Inspect retrieved chunks"><i data-lucide="search"></i></button>
+          <button class="btn btn-danger btn-icon" x-show="streaming" @click="stop()" title="Stop"><i data-lucide="square"></i></button>
+          <button class="btn btn-primary btn-icon" x-show="!streaming" @click="send()" :disabled="!input.trim()" title="Send"><i data-lucide="arrow-up"></i></button>
+        </div>
       </div>
     </div>
-    <div class="chat-sidebar-panel">
-      <div class="chat-rail-label">Retrieved chunks</div>
-      <template x-for="(c,i) in chunks" :key="i">
-        <div class="cs-hit"><div class="cs-hit-file" x-text="c.source_pdf"></div><div class="cs-hit-code" x-text="c.text"></div></div>
-      </template>
-    </div>
+    <aside class="chunks-drawer" x-show="showChunks" x-transition.opacity>
+      <div class="chunks-head">
+        <span class="chunks-title">Retrieved chunks</span>
+        <button class="btn btn-ghost btn-icon" @click="closeChunks()" title="Close"><i data-lucide="x"></i></button>
+      </div>
+      <div class="chunks-body">
+        <p class="chunks-empty" x-show="!chunks.length">Run Inspect on a question to see the chunks retrieved for it.</p>
+        <template x-for="(c,i) in chunks" :key="i">
+          <div class="chunk">
+            <div class="chunk-file"><i data-lucide="file-text"></i><span x-text="c.source_pdf"></span></div>
+            <div class="chunk-text" x-text="c.text"></div>
+          </div>
+        </template>
+      </div>
+    </aside>
   </div>
 </section>
           <section x-show="$store.app.route==='/'" x-data="dashboardView">
