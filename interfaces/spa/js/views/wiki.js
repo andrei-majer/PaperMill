@@ -4,7 +4,7 @@ document.addEventListener('alpine:init', () => {
     cytoscape.__fcoseRegistered = true;
   }
   Alpine.data('wikiView', () => ({
-    pages: {}, estimate: null, pageMarkdown: '', progress: null,
+    pages: {}, estimate: null, pageMarkdown: '', pageSources: [], progress: null,
     counts: {nodes:0, edges:0, docs:0}, _cy: null,
     searchQuery: '', show: {docs:true, concepts:true, entities:true}, hideOrphans: false,
     init() {
@@ -36,8 +36,29 @@ document.addEventListener('alpine:init', () => {
     async openPage(kind, slug) {
       try {
         const r = await API.req('GET',`/api/wiki/pages/${kind}/${encodeURIComponent(slug)}`);
-        this.pageMarkdown = r.markdown;
+        const md = r.markdown || '';
+        this.pageSources = this._extractSources(md);
+        // Drop the raw "## Sources" provenance block from the rendered body —
+        // it's shown as clean chips below instead of raw [[doc:…]] syntax.
+        this.pageMarkdown = md.replace(/\n#{1,6}\s*Sources[\s\S]*$/i, '').trimEnd();
+        this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
       } catch(e){ this.$store.app.notify('error', e.message); }
+    },
+    // Parse `- [[doc:NAME]] pp. a-b` provenance lines from a wiki page's
+    // markdown into dedup'd {file, pages} chips ("Derived from sources").
+    _extractSources(md) {
+      const re = /\[\[doc:([^\]]+)\]\](?:\s*pp\.\s*(\d+)-(\d+))?/g;
+      const seen = new Set(), out = [];
+      let m;
+      while ((m = re.exec(md)) !== null) {
+        const file = m[1].trim();
+        let pages = '';
+        if (m[2]) pages = (!m[3] || m[2] === m[3]) ? ('p.' + m[2]) : ('p.' + m[2] + '–' + m[3]);
+        const key = file + '|' + pages;
+        if (seen.has(key)) continue;
+        seen.add(key); out.push({file, pages});
+      }
+      return out;
     },
     _nodeSize(deg) { return Math.max(16, Math.min(64, 16 + (deg||0)*6)); },
     _layoutOpts() {
