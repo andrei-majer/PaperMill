@@ -1858,6 +1858,7 @@ body.dark-mode .po-document-panel {
 }
 .msg-user .msg-bubble { background-color: var(--color-primary-light); border-color: var(--color-primary); }
 .msg-usertext { white-space: pre-wrap; }
+.msg-meta { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border-color); font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.02em; color: var(--text-muted); }
 .msg-md > :first-child { margin-top: 0; }
 .msg-md > :last-child { margin-bottom: 0; }
 .msg-md p { margin: 0 0 8px; }

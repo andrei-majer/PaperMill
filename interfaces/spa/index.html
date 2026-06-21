@@ -195,6 +195,7 @@
               <span x-show="m.role==='user'" class="msg-usertext" x-text="m.text"></span>
               <div x-show="m.role==='assistant' && m.text" class="msg-md" x-html="renderMd(m.text)"></div>
               <div class="typing" x-show="m.role==='assistant' && !m.text && streaming && i===messages.length-1"><span></span><span></span><span></span></div>
+              <div class="msg-meta" x-show="m.role==='assistant' && m.meta && m.text" x-text="m.meta.model + (m.meta.tps ? ' · '+m.meta.tps+' tok/s' : '') + (m.meta.tokens ? ' · '+m.meta.tokens+' tokens' : '')"></div>
             </div>
           </div>
         </template>
