@@ -1,3 +1,8 @@
+// Lucide "file-text" glyph (indigo) rendered inside document nodes, Stitch-style.
+const WIKI_DOC_ICON = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>'
+);
+
 document.addEventListener('alpine:init', () => {
   if (window.cytoscape && window.cytoscapeFcose && !cytoscape.__fcoseRegistered) {
     cytoscape.use(window.cytoscapeFcose);
@@ -60,7 +65,10 @@ document.addEventListener('alpine:init', () => {
       }
       return out;
     },
-    _nodeSize(deg) { return Math.max(16, Math.min(64, 16 + (deg||0)*6)); },
+    _nodeSize(kind, deg) {
+      const base = kind === 'docs' ? 44 : kind === 'concepts' ? 34 : 28;
+      return Math.min(64, base + Math.min(deg || 0, 6) * 3);
+    },
     _layoutOpts() {
       return window.cytoscapeFcose
         ? {name:'fcose', animate:false, quality:'default', nodeRepulsion:6000, idealEdgeLength:80, gravity:0.25}
@@ -72,22 +80,28 @@ document.addEventListener('alpine:init', () => {
       this._cy = cytoscape({
         container: el,
         elements: [
-          ...g.nodes.map(n => ({data:{id:n.id, label:n.label, kind:n.kind, deg:n.degree||0, size:this._nodeSize(n.degree)}})),
+          ...g.nodes.map(n => ({data:{id:n.id, label:n.label, kind:n.kind, deg:n.degree||0, size:this._nodeSize(n.kind, n.degree)}})),
           ...g.edges.map(e => ({data:{source:e.source, target:e.target, etype:e.etype}})),
         ],
         style: [
+          // Soft tinted fills + colored borders + colored labels (Stitch "console-editorial" look)
           {selector:'node', style:{
             'label':'data(label)', 'width':'data(size)', 'height':'data(size)',
-            'font-size':9, 'min-zoomed-font-size':7, 'text-valign':'bottom', 'text-margin-y':2,
-            'color':'#475569', 'border-width':1, 'border-color':'#ffffff'}},
-          {selector:'node[kind = "docs"]',     style:{'background-color':'#6366f1', 'shape':'round-rectangle'}},
-          {selector:'node[kind = "concepts"]', style:{'background-color':'#0ea5e9', 'shape':'ellipse'}},
-          {selector:'node[kind = "entities"]', style:{'background-color':'#10b981', 'shape':'ellipse'}},
-          {selector:'edge', style:{'curve-style':'bezier', 'width':1.5,
-            'line-color':'#94a3b8', 'target-arrow-color':'#94a3b8', 'target-arrow-shape':'triangle', 'arrow-scale':0.7}},
+            'font-family':'Inter, system-ui, sans-serif', 'font-size':10, 'font-weight':500,
+            'min-zoomed-font-size':8, 'text-valign':'bottom', 'text-margin-y':5,
+            'text-wrap':'ellipsis', 'text-max-width':'88px',
+            'background-opacity':0.14, 'border-width':1.5, 'border-opacity':1, 'shape':'ellipse'}},
+          {selector:'node[kind = "docs"]', style:{
+            'shape':'round-rectangle', 'background-color':'#6366f1', 'border-color':'#6366f1', 'color':'#6366f1',
+            'background-image':WIKI_DOC_ICON, 'background-width':'42%', 'background-height':'42%',
+            'background-position-x':'50%', 'background-position-y':'50%'}},
+          {selector:'node[kind = "concepts"]', style:{'background-color':'#0ea5e9', 'border-color':'#0ea5e9', 'color':'#0284c7'}},
+          {selector:'node[kind = "entities"]', style:{'background-color':'#10b981', 'border-color':'#10b981', 'color':'#059669'}},
+          {selector:'edge', style:{'curve-style':'bezier', 'width':1.2,
+            'line-color':'#cbd5e1', 'target-arrow-color':'#cbd5e1', 'target-arrow-shape':'triangle', 'arrow-scale':0.55}},
           {selector:'edge[etype = "contrib"]', style:{'line-style':'dashed', 'width':1,
-            'line-color':'#cbd5e1', 'target-arrow-shape':'none'}},
-          {selector:'.faded', style:{'opacity':0.12, 'text-opacity':0.12}},
+            'line-color':'#dde4e0', 'target-arrow-shape':'none'}},
+          {selector:'.faded', style:{'opacity':0.1, 'text-opacity':0.1}},
           {selector:'node:selected', style:{'border-width':3, 'border-color':'#f59e0b'}},
         ],
         layout: {name:'preset'},
