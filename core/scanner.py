@@ -674,6 +674,33 @@ def quarantine_release(file_hash: str) -> Path:
     return dest
 
 
+def release_quarantined_by_name(filename: str) -> Path:
+    """Release a quarantined file identified by its on-disk name.
+
+    Robust counterpart to `quarantine_release`: the quarantined file is present on
+    disk, so we hash it directly rather than depending on a scan-history lookup
+    (which can be missing or hold an empty-string hash). The real hash is added to
+    the allowlist so a subsequent re-ingest skips scanning.
+    """
+    quarantine_path = config.QUARANTINE_DIR / Path(filename).name
+    if not quarantine_path.exists() or not quarantine_path.is_file():
+        raise FileNotFoundError(f"File not found in quarantine: {filename}")
+
+    file_hash = compute_file_hash(quarantine_path)
+
+    from config import PDF_DIR, DATA_DIR
+    if quarantine_path.suffix.lower() == ".pdf":
+        dest = PDF_DIR / quarantine_path.name
+    else:
+        dest = DATA_DIR / "images" / quarantine_path.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    shutil.move(str(quarantine_path), str(dest))
+    add_to_allowlist(file_hash, quarantine_path.name, "Released from quarantine by user")
+    update_scan_history(file_hash, quarantine_path.name, "released", load_rules_version())
+    return dest
+
+
 # ── OCR Divergence Check ──────────────────────────────────────────────────
 
 def check_ocr_caption_divergence(ocr: str, caption: str) -> Threat | None:

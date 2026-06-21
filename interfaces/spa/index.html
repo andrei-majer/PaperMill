@@ -57,12 +57,21 @@
           </template>
         </nav>
         <div class="sidebar-footer">
-          <button class="btn btn-sm btn-secondary" @click="$store.app.toggleTheme()" x-text="$store.app.theme==='dark' ? '☀ Light' : '☾ Dark'"></button>
-          <span class="copyright">PaperMill</span>
+          <div class="footer-meta">
+            <span class="footer-version">PaperMill ©2026</span>
+            <a class="footer-gh" href="https://github.com/andrei-majer/PaperMill" target="_blank" rel="noopener noreferrer" title="View on GitHub">
+              <i data-lucide="github"></i><span>GitHub</span>
+            </a>
+          </div>
         </div>
       </aside>
 
       <div class="main-content">
+        <!-- Persistent theme toggle, pinned top-right across all views -->
+        <button class="btn btn-secondary btn-icon theme-toggle app-theme-toggle" @click="$store.app.toggleTheme()" aria-label="Toggle light/dark theme" title="Toggle theme">
+          <span class="sun-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg></span>
+          <span class="moon-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg></span>
+        </button>
         <!-- toasts -->
         <div class="toast-stack">
           <template x-for="n in $store.app.notifications" :key="n.id">
@@ -76,7 +85,7 @@
           <section x-show="$store.app.route==='/sources'" x-data="sourcesView">
   <div class="main-header"><div class="header-title"><h1>Sources</h1><p>Ingested documents</p></div>
     <div class="header-actions">
-      <span x-show="paperSources.length" x-text="'scoped: '+paperSources.length+'/'+sources.length"></span>
+      <span class="scope-chip" x-show="paperSources.length" x-text="'scoped · '+paperSources.length+'/'+sources.length"></span>
       <button class="btn btn-secondary" @click="useAllSources()">Use all</button>
       <button class="btn btn-secondary" @click="reingest()">Reingest all</button>
     </div></div>
@@ -85,12 +94,16 @@
     <div class="card-body">
       <div class="dropzone" @dragover.prevent @drop.prevent="stage($event.dataTransfer.files)" @click="$refs.fileInput.click()">
         <input type="file" multiple accept="application/pdf" x-ref="fileInput" style="display:none" @change="stage($event.target.files)" />
-        <div class="dropzone-content">Drop PDFs here or click to choose</div>
+        <div class="dropzone-content"><i data-lucide="upload-cloud"></i><p>Drop PDFs here or click to choose</p></div>
       </div>
       <template x-if="staged.length">
-        <div class="staged-items-table-wrapper">
-          <template x-for="f in staged" :key="f.name"><div x-text="f.name"></div></template>
-          <button class="btn btn-primary" @click="ingest()">Ingest <span x-text="staged.length"></span> file(s)</button>
+        <div class="staged-list">
+          <template x-for="f in staged" :key="f.name">
+            <div class="staged-item"><i data-lucide="file-text"></i><span x-text="f.name"></span></div>
+          </template>
+          <div class="staged-actions">
+            <button class="btn btn-primary btn-sm" @click="ingest()">Ingest <span x-text="staged.length"></span> file(s)</button>
+          </div>
         </div>
       </template>
     </div>
@@ -103,20 +116,22 @@
     </div></div>
   </template>
 
-  <div class="table-card">
+  <div class="card table-card">
     <table class="data-table">
-      <thead><tr><th>Paper</th><th>Name</th><th>Tree index</th><th></th></tr></thead>
+      <thead><tr><th>Paper</th><th>Name</th><th>Tree index</th><th class="cell-actions">Actions</th></tr></thead>
       <tbody>
         <tr x-show="!sources.length"><td colspan="4" class="empty-state">No sources yet — drop a PDF above to ingest.</td></tr>
         <template x-for="s in sources" :key="s.name">
           <tr>
             <td><input type="checkbox" :checked="inPaper(s.name)" @change="togglePaper(s.name)" /></td>
             <td class="cell-path" x-text="s.name"></td>
-            <td><span class="badge" :class="s.tree_indexed?'badge-success':'badge-warning'" x-text="s.tree_indexed?'indexed':'none'"></span></td>
-            <td>
-              <button class="btn btn-sm" x-show="!s.tree_indexed" @click="buildTree(s.name)">Build tree</button>
-              <button class="btn btn-sm" x-show="s.tree_indexed" @click="delTree(s.name)">Drop tree</button>
-              <button class="btn btn-sm btn-remove-staged" @click="del(s.name)">Delete</button>
+            <td><span class="badge" :class="s.tree_indexed?'badge-success':''" x-text="s.tree_indexed?'indexed':'none'"></span></td>
+            <td class="cell-actions">
+              <div class="row-actions">
+                <button class="btn btn-sm btn-ghost" x-show="!s.tree_indexed" @click="buildTree(s.name)">Build tree</button>
+                <button class="btn btn-sm btn-ghost" x-show="s.tree_indexed" @click="delTree(s.name)">Drop tree</button>
+                <button class="btn btn-sm btn-danger" @click="del(s.name)">Delete</button>
+              </div>
             </td>
           </tr>
         </template>
@@ -159,24 +174,27 @@
         </template>
       </div>
     </div>
-    <div class="card">
-      <div class="card-header"><div class="card-title">
-          <span x-text="(sections.find(s=>s.id===current)||{}).title || 'No section selected'"></span>
-          <span x-show="current" class="badge" x-text="wordCount() + ' / ' + targetWords() + ' words'"></span>
+    <div class="card editor-card">
+      <div class="card-header">
+        <div class="card-title editor-title">
+          <span class="editor-section-name" x-text="(sections.find(s=>s.id===current)||{}).title || 'No section selected'"></span>
+          <span x-show="current" class="badge" title="Words written vs. target for this section" x-text="targetWords() ? (wordCount() + ' / ' + targetWords() + ' words') : (wordCount() + ' words')"></span>
           <span x-show="streaming" class="badge badge-warning badge-pulse">generating…</span>
         </div>
-        <div class="header-actions">
-          <input x-model="instructions" placeholder="Instructions (optional)" />
-          <button class="btn btn-secondary" @click="draft()" :disabled="streaming">Draft</button>
-          <button class="btn btn-secondary" @click="rewrite()" :disabled="streaming">Rewrite</button>
-          <button class="btn btn-secondary" @click="togglePreview()" x-text="preview ? 'Edit' : 'Preview'"></button>
-          <button class="btn btn-danger" x-show="streaming" @click="abort()">Stop</button>
-          <button class="btn btn-primary" @click="save()" :disabled="streaming">Save</button>
+      </div>
+      <div class="editor-toolbar">
+        <input class="editor-instructions" x-model="instructions" placeholder="Instructions (optional)" />
+        <div class="editor-toolbar-btns">
+          <button class="btn btn-secondary btn-sm" @click="draft()" :disabled="streaming">Draft</button>
+          <button class="btn btn-secondary btn-sm" @click="rewrite()" :disabled="streaming">Rewrite</button>
+          <button class="btn btn-secondary btn-sm" @click="togglePreview()" x-text="preview ? 'Edit' : 'Preview'"></button>
+          <button class="btn btn-danger btn-sm" x-show="streaming" @click="abort()">Stop</button>
+          <button class="btn btn-primary btn-sm" @click="save()" :disabled="streaming">Save</button>
         </div>
       </div>
       <div class="card-body">
-        <textarea x-show="!preview" class="content-body" x-model="text" rows="24" style="width:100%"></textarea>
-        <div x-show="preview" class="content-body docs-pre" x-html="renderMd(text)"></div>
+        <textarea x-show="!preview" class="editor-area" x-model="text" rows="24"></textarea>
+        <div x-show="preview" class="editor-preview msg-md" x-html="renderMd(text)"></div>
       </div>
     </div>
   </div>
@@ -204,7 +222,13 @@
         </div>
         <template x-for="(m,i) in messages" :key="i">
           <div class="msg" :class="m.role==='user' ? 'msg-user' : 'msg-ai'">
-            <div class="msg-avatar"><i :data-lucide="m.role==='user' ? 'user' : 'compass'"></i></div>
+            <div class="msg-avatar">
+              <svg x-show="m.role!=='user'" class="pm-mark" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                <path d="M12 11.2 V3 Q19 3 19 10 Z"/><path d="M12.8 12 H21 Q21 19 14 19 Z"/>
+                <path d="M12 12.8 V21 Q5 21 5 14 Z"/><path d="M11.2 12 H3 Q3 5 10 5 Z"/><circle cx="12" cy="12" r="1.7"/>
+              </svg>
+              <i x-show="m.role==='user'" data-lucide="user"></i>
+            </div>
             <div class="msg-bubble">
               <span x-show="m.role==='user'" class="msg-usertext" x-text="m.text"></span>
               <div x-show="m.role==='assistant' && m.text" class="msg-md" x-html="renderMd(m.text)"></div>
@@ -247,12 +271,38 @@
 </section>
           <section x-show="$store.app.route==='/'" x-data="dashboardView">
             <div class="main-header"><div class="header-title"><h1>Dashboard</h1><p>Overview of your paper</p></div></div>
-            <div class="dashboard-layout">
-              <div class="card"><div class="card-body"><div class="brand-name" x-text="stats.sources"></div><div>Sources</div></div></div>
-              <div class="card"><div class="card-body"><div class="brand-name" x-text="stats.sections"></div><div>Sections</div></div></div>
-              <div class="card"><div class="card-body"><div class="brand-name" x-text="stats.wikiPages"></div><div>Wiki pages</div></div></div>
-              <div class="card chart-box"><div class="card-header"><div class="card-title">Sections by status</div></div>
-                <div class="card-body"><canvas x-ref="statusChart"></canvas></div></div>
+            <div class="dash-grid">
+              <div class="dash-col">
+                <div class="kpi-card">
+                  <div class="kpi-icon icon-primary"><i data-lucide="file-text"></i></div>
+                  <div class="kpi-details"><span class="kpi-label">Sources</span><span class="kpi-value" x-text="stats.sources"></span></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-icon icon-primary"><i data-lucide="pen-line"></i></div>
+                  <div class="kpi-details"><span class="kpi-label">Sections</span><span class="kpi-value" x-text="stats.sections"></span></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-icon icon-primary"><i data-lucide="network"></i></div>
+                  <div class="kpi-details"><span class="kpi-label">Wiki pages</span><span class="kpi-value" x-text="stats.wikiPages"></span></div>
+                </div>
+                <div class="card" style="margin-bottom:0"><div class="card-header"><div class="card-title">Recent sources</div>
+                    <a class="card-link" href="#/sources">View all</a></div>
+                  <div class="card-body" style="padding:0">
+                    <p class="empty-state" x-show="!recentSources.length" style="border:none">No sources ingested yet.</p>
+                    <template x-for="s in recentSources" :key="s.name">
+                      <a class="recent-row" href="#/sources">
+                        <i data-lucide="file-text"></i>
+                        <span class="recent-name" x-text="s.name"></span>
+                        <span class="badge" :class="s.tree_indexed?'badge-success':''" x-text="s.tree_indexed?'indexed':'none'"></span>
+                      </a>
+                    </template>
+                  </div></div>
+              </div>
+              <div class="card chart-box" style="margin-bottom:0"><div class="card-header"><div class="card-title">Sections by status</div></div>
+                <div class="card-body">
+                  <div class="chart-container-el"><canvas x-ref="statusChart"></canvas></div>
+                  <p class="empty-state" x-show="!hasStatus()" style="border:none">No sections yet — add an outline in Writing.</p>
+                </div></div>
             </div>
           </section>
           <section x-show="$store.app.route==='/wiki'" x-data="wikiView">
@@ -300,13 +350,13 @@
   <div class="main-header"><div class="header-title"><h1>Bibliography</h1><p>References by DOI</p></div>
     <div class="header-actions"><input x-model="doi" placeholder="10.xxxx/yyyy" @keydown.enter="add()" />
       <button class="btn btn-primary" @click="add()" :disabled="busy">Add</button></div></div>
-  <div class="table-card"><table class="data-table">
-    <thead><tr><th>Key</th><th>Title</th><th>Year</th><th></th></tr></thead>
+  <div class="card table-card"><table class="data-table">
+    <thead><tr><th>Key</th><th>Title</th><th>Year</th><th class="cell-actions">Actions</th></tr></thead>
     <tbody>
       <tr x-show="!refs.length"><td colspan="4" class="empty-state">No references yet — add a DOI above.</td></tr>
       <template x-for="r in refs" :key="r.key">
         <tr><td x-text="r.key"></td><td class="cell-text" x-text="r.title"></td><td x-text="r.year"></td>
-          <td><button class="btn btn-sm btn-remove-staged" @click="del(r.key)">Remove</button></td></tr>
+          <td class="cell-actions"><div class="row-actions"><button class="btn btn-sm btn-danger" @click="del(r.key)">Remove</button></div></td></tr>
       </template>
     </tbody>
   </table></div>
@@ -358,11 +408,11 @@
   <div class="card"><div class="card-header"><div class="card-title">Sections to export</div></div>
     <div class="card-body">
       <template x-for="o in outline" :key="o.id">
-        <label class="coefficient-row"><input type="checkbox" x-model="picked[o.id]" /> <span x-text="o.title"></span></label>
+        <label class="check-row"><input type="checkbox" x-model="picked[o.id]" /> <span x-text="o.title"></span></label>
       </template>
     </div>
   </div>
-  <div class="table-card"><table class="data-table">
+  <div class="card table-card"><table class="data-table">
     <thead><tr><th>#</th><th>Label</th><th>File</th></tr></thead>
     <tbody>
       <tr x-show="!versions.length"><td colspan="3" class="empty-state">No versions yet — save one above.</td></tr>
@@ -379,27 +429,31 @@
           <section x-show="$store.app.route==='/settings'" x-data="settingsView">
   <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div>
     <div class="header-actions"><button class="btn btn-primary" @click="save()">Save</button></div></div>
-  <div class="card"><div class="card-body">
+  <div class="settings-page">
     <template x-for="g in groups" :key="g">
-      <div x-show="groupKeys(g).length">
-        <div class="card-title" x-text="g"></div>
-        <template x-for="key in groupKeys(g)" :key="key">
-          <div class="coefficient-row">
-            <label class="coefficient-label" x-text="label(key)"></label>
-            <template x-if="isProvider(key)">
-              <select x-model="settings[key]"><template x-for="p in providerOptions(key)" :key="p"><option :value="p" x-text="p"></option></template></select>
-            </template>
-            <template x-if="!isProvider(key) && isSecret(key)">
-              <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
-            </template>
-            <template x-if="!isProvider(key) && !isSecret(key)">
-              <input x-model="settings[key]" />
-            </template>
-          </div>
-        </template>
+      <div class="card settings-group" x-show="groupKeys(g).length">
+        <div class="card-header"><div class="card-title" x-text="g"></div></div>
+        <div class="card-body" style="padding:0">
+          <template x-for="key in groupKeys(g)" :key="key">
+            <div class="setting-row">
+              <label class="setting-label" x-text="label(key)"></label>
+              <div class="setting-control">
+                <template x-if="isProvider(key)">
+                  <select x-model="settings[key]"><template x-for="p in providerOptions(key)" :key="p"><option :value="p" x-text="p"></option></template></select>
+                </template>
+                <template x-if="!isProvider(key) && isSecret(key)">
+                  <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
+                </template>
+                <template x-if="!isProvider(key) && !isSecret(key)">
+                  <input x-model="settings[key]" />
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
       </div>
     </template>
-  </div></div>
+  </div>
 </section>
         </main>
       </div>

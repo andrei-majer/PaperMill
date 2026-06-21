@@ -12,6 +12,17 @@ logger = logging.getLogger(__name__)
 _SPA_DIR = Path(__file__).resolve().parent.parent / "spa"
 
 
+class NoCacheStaticFiles(StaticFiles):
+    """Serve SPA assets with `Cache-Control: no-cache` so browsers revalidate via
+    ETag on every load. Prevents stale index.html/JS/CSS after an update (the file
+    is still 304'd when unchanged, so there's no bandwidth cost)."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 class TokenIn(BaseModel):
     token: str
 
@@ -46,7 +57,7 @@ def create_app() -> FastAPI:
 
     # SPA static files mounted LAST so /api/* takes precedence.
     if _SPA_DIR.exists():
-        app.mount("/", StaticFiles(directory=str(_SPA_DIR), html=True), name="spa")
+        app.mount("/", NoCacheStaticFiles(directory=str(_SPA_DIR), html=True), name="spa")
     return app
 
 

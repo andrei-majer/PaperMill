@@ -14,7 +14,7 @@ class AllowIn(BaseModel):
 
 
 class ReleaseIn(BaseModel):
-    file_hash: str
+    filename: str
 
 
 @router.get("/rules")
@@ -49,6 +49,6 @@ async def quarantine():
 
 @router.post("/quarantine/release")
 async def quarantine_release(body: ReleaseIn):
-    from core.scanner import quarantine_release as _release
-    dest = await run_in_threadpool(_release, body.file_hash)
+    from core.scanner import release_quarantined_by_name
+    dest = await run_in_threadpool(release_quarantined_by_name, body.filename)
     return {"released_to": str(dest)}

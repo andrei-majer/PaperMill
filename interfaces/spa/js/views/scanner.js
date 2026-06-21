@@ -15,6 +15,6 @@ document.addEventListener('alpine:init', () => {
       catch(e){ this.$store.app.notify('error', e.message); }
     },
     async removeAllow(hash) { try { await API.req('DELETE','/api/scanner/allowlist?file_hash='+encodeURIComponent(hash)); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
-    async release(hash) { try { await API.req('POST','/api/scanner/quarantine/release', {file_hash:hash}); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
+    async release(filename) { try { await API.req('POST','/api/scanner/quarantine/release', {filename}); this.$store.app.notify('success','Released & allowlisted: '+filename); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
   }));
 });

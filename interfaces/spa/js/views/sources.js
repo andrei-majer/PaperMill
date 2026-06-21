@@ -23,18 +23,39 @@ document.addEventListener('alpine:init', () => {
       if (!this.staged.length) return;
       try {
         const {job_id} = await API.upload('/api/sources/ingest', this.staged);
-        this.staged = []; this._track(job_id, 'Ingest');
+        this.staged = []; this._track(job_id, 'Ingest', r => this._summarizeIngest(r));
       } catch(e){ this.$store.app.notify('error', e.message); }
     },
-    async reingest() { try { const {job_id} = await API.req('POST','/api/sources/reingest'); this._track(job_id,'Reingest'); } catch(e){ this.$store.app.notify('error', e.message); } },
+    // Ingest/reingest jobs return {filename: <chunk count> | "error: ..."}. Surface
+    // per-file failures instead of always reporting blanket success.
+    _summarizeIngest(result) {
+      if (!result || typeof result !== 'object') return null;
+      const entries = Object.entries(result);
+      if (!entries.length) return null;
+      const failed = entries.filter(([, v]) => typeof v === 'string' && v.toLowerCase().startsWith('error'));
+      const ok = entries.length - failed.length;
+      if (failed.length) {
+        const detail = failed.map(([n, v]) => `${n}: ${String(v).replace(/^error:\s*/i, '')}`).join('; ');
+        return { level: 'error', message: `${ok}/${entries.length} ingested — failed: ${detail}` };
+      }
+      const chunks = entries.reduce((s, [, v]) => s + (typeof v === 'number' ? v : 0), 0);
+      return { level: 'success', message: `Ingested ${ok} file(s) · ${chunks} chunks` };
+    },
+    async reingest() { try { const {job_id} = await API.req('POST','/api/sources/reingest'); this._track(job_id,'Reingest', r => this._summarizeIngest(r)); } catch(e){ this.$store.app.notify('error', e.message); } },
     async buildTree(name) { try { const {job_id} = await API.req('POST','/api/sources/tree?name='+encodeURIComponent(name)); this._track(job_id,'Tree '+name); } catch(e){ this.$store.app.notify('error', e.message); } },
     async delTree(name) { try { await API.req('DELETE','/api/sources/tree?name='+encodeURIComponent(name)); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
     async del(name) { try { await API.req('DELETE','/api/sources?name='+encodeURIComponent(name)); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
-    _track(jobId, label) {
+    _track(jobId, label, summarize) {
       this.progress = {label, current:0, total:0, message:'starting'};
       API.streamJob(jobId, {
         onProgress: p => this.progress = {label, ...p},
-        onDone: () => { this.progress = null; this.$store.app.notify('success', label+' complete'); this.load(); },
+        onDone: (result) => {
+          this.progress = null;
+          this.load();
+          const summary = summarize ? summarize(result) : null;
+          if (summary) this.$store.app.notify(summary.level, summary.message);
+          else this.$store.app.notify('success', label+' complete');
+        },
         onError: m => { this.progress = null; this.$store.app.notify('error', label+' failed: '+m); },
       });
     },

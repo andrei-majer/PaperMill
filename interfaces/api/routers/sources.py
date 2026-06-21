@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -28,11 +29,26 @@ def _save_uploads(files: list[UploadFile]) -> list[Path]:
     saved = []
     for f in files:
         name = safe_name(f.filename, config.PDF_DIR)
+        # Rewind first: if the upload stream's position isn't at 0, read() returns
+        # empty bytes — a 0-byte file whose hash is the empty-string SHA-256 and
+        # which then fails the scanner fail-closed. Seek defends against that.
+        try:
+            f.file.seek(0)
+        except (OSError, ValueError):
+            pass
         data = f.file.read()
+        if not data:
+            raise HTTPException(status_code=400, detail=f"{name} is empty or could not be read")
         if len(data) > _MAX_BYTES:
             raise HTTPException(status_code=413, detail=f"{name} exceeds size limit")
         dest = config.PDF_DIR / name
-        dest.write_bytes(data)
+        # flush + fsync so the bytes are durably on disk before ingest re-reads the
+        # file to hash it. The workspace lives in OneDrive, where a plain close can
+        # race the sync layer and expose a partial/empty file to the hasher.
+        with open(dest, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
         saved.append(dest)
     return saved
 
@@ -103,7 +119,13 @@ async def build_tree(name: str = Query(...)):
     pdf_path = config.PDF_DIR / name
 
     def work(progress_callback=None):
-        return tree_index.build_tree_index(pdf_path, progress_callback=progress_callback)
+        # tree_index emits qualitative string steps; the job callback expects
+        # (current, total, message). Map steps to an indeterminate-progress message.
+        def step_cb(step):
+            if progress_callback:
+                progress_callback(0, 0, step)
+
+        return tree_index.build_tree_index(pdf_path, progress_callback=step_cb)
 
     return {"job_id": jobs.submit(work)}
 

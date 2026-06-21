@@ -8,11 +8,14 @@ document.addEventListener('alpine:init', () => {
       this.current = id;
       try { const sec = await API.req('GET','/api/sections/'+id); this.text = sec.text || ''; }
       catch(e) { if (e.status===404) this.text=''; else this.$store.app.notify('error', e.message); }
+      // Show rendered markdown by default when the section already has content;
+      // empty sections open straight into the editor.
+      this.preview = !!this.text.trim();
     },
     _stream(path) {
       if (!this.current) { this.$store.app.notify('error','Select a section first'); return; }
       if (this.text.trim() && !confirm('Replace the current draft of this section?')) return;
-      this.streaming = true; this.text = ''; this._abort = new AbortController();
+      this.streaming = true; this.preview = false; this.text = ''; this._abort = new AbortController();
       API.streamTokens(path, {section_id: this.current, instructions: this.instructions}, {
         signal: this._abort.signal,
         onToken: t => this.text += t,
