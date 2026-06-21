@@ -58,3 +58,25 @@ def test_wiki_page_rejects_traversal(monkeypatch):
     assert r.status_code in (400, 404)
     r2 = c.get("/api/wiki/pages/other/dora", headers=H)
     assert r2.status_code == 400
+
+
+def test_safe_page_path_docs_ok(tmp_path):
+    p = safe_page_path("docs", "NIS2 vs DORA.pdf",
+                       concepts_dir=tmp_path / "c", entities_dir=tmp_path / "e",
+                       docs_dir=tmp_path / "docs")
+    assert p.name == "NIS2 vs DORA.pdf.md"
+    assert p.parent == (tmp_path / "docs").resolve()
+
+
+@pytest.mark.parametrize("bad", ["../x.pdf", "a/b.pdf", "x\x00.pdf", "..", ".hidden", ""])
+def test_safe_page_path_docs_rejects(tmp_path, bad):
+    with pytest.raises(Exception):
+        safe_page_path("docs", bad,
+                       concepts_dir=tmp_path / "c", entities_dir=tmp_path / "e",
+                       docs_dir=tmp_path / "docs")
+
+
+def test_safe_page_path_docs_requires_dir(tmp_path):
+    with pytest.raises(Exception):
+        safe_page_path("docs", "a.pdf",
+                       concepts_dir=tmp_path / "c", entities_dir=tmp_path / "e")
