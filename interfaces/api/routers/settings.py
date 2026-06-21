@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from interfaces.api.deps import require_token
 import config
@@ -26,3 +27,17 @@ async def get_settings():
 async def put_settings(body: dict):
     config.save_settings(body)
     return {"saved": True}
+
+
+class ResetIn(BaseModel):
+    confirm: str
+
+
+@router.post("/reset")
+async def reset(body: ResetIn):
+    """Wipe all user content (keep config). Requires the exact confirm phrase."""
+    from core.reset import reset_content, CONFIRM_PHRASE
+
+    if body.confirm != CONFIRM_PHRASE:
+        raise HTTPException(status_code=400, detail=f'Confirmation phrase must be "{CONFIRM_PHRASE}"')
+    return await run_in_threadpool(reset_content)

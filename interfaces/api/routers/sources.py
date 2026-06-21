@@ -19,10 +19,29 @@ def _delete_source_chunks(name: str) -> None:
     db.delete_source(name)
 
 
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp"}
+
+
 @router.get("")
 async def list_sources():
+    from datetime import datetime, timezone
     names = db.list_sources()
-    return [{"name": n, "tree_indexed": tree_index.has_tree_index(n)} for n in names]
+    out = []
+    for n in names:
+        kind = "image" if Path(n).suffix.lower() in _IMAGE_EXTS else "pdf"
+        added = None  # file mtime — PDFs live in PDF_DIR, images in data/images
+        for base in (config.PDF_DIR, config.DATA_DIR / "images"):
+            fp = base / n
+            if fp.exists():
+                added = datetime.fromtimestamp(fp.stat().st_mtime, tz=timezone.utc).isoformat()
+                break
+        out.append({
+            "name": n,
+            "tree_indexed": tree_index.has_tree_index(n),
+            "type": kind,
+            "added": added,
+        })
+    return out
 
 
 def _save_uploads(files: list[UploadFile]) -> list[Path]:

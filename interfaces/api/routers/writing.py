@@ -188,3 +188,28 @@ async def make_version(body: VersionIn):
 async def version_diff(a: int, b: int):
     from core.versioning import compare_versions
     return {"diff": await run_in_threadpool(compare_versions, a, b)}
+
+
+@router.get("/versions/{version}/download")
+async def version_download(version: int):
+    from fastapi.responses import FileResponse
+    from core.versioning import list_versions
+    import config
+    _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    entry = next((e for e in list_versions() if e["version"] == version), None)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Version {version} not found")
+    path = config.VERSIONS_DIR / entry["filename"]
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Version file missing on disk")
+    return FileResponse(str(path), media_type=_DOCX_MIME, filename=entry["filename"])
+
+
+@router.delete("/versions/{version}")
+async def version_delete(version: int):
+    from core.versioning import delete_version
+    try:
+        await run_in_threadpool(delete_version, version)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"deleted": version}

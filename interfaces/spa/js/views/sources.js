@@ -1,7 +1,28 @@
 document.addEventListener('alpine:init', () => {
   Alpine.data('sourcesView', () => ({
     sources: [], staged: [], progress: null, paperSources: [],
+    sortKey: 'type', sortDir: 'asc',  // default: group by type, then name
     init() { this.$watch('$store.app.route', r => { if (r==='/sources') this.load(); }); if (this.$store.app.route==='/sources') this.load(); },
+    sortBy(key) {
+      if (this.sortKey === key) { this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc'; }
+      else { this.sortKey = key; this.sortDir = 'asc'; }
+    },
+    sortArrow(key) { return this.sortKey === key ? (this.sortDir === 'asc' ? '▲' : '▼') : ''; },
+    sortedSources() {
+      const dir = this.sortDir === 'asc' ? 1 : -1, key = this.sortKey;
+      const val = (s) => {
+        if (key === 'type') return (s.type || 'pdf');
+        if (key === 'added') return s.added || '';
+        if (key === 'tree') return s.tree_indexed ? 1 : 0;
+        return s.name.toLowerCase();
+      };
+      return [...this.sources].sort((a, b) => {
+        const av = val(a), bv = val(b);
+        if (av < bv) return -1 * dir;
+        if (av > bv) return 1 * dir;
+        return a.name.toLowerCase().localeCompare(b.name.toLowerCase());  // stable tiebreak by name
+      });
+    },
     async load() {
       try {
         this.sources = await API.req('GET','/api/sources');
@@ -19,11 +40,19 @@ document.addEventListener('alpine:init', () => {
       catch(e){ this.$store.app.notify('error', e.message); }
     },
     stage(fileList) { this.staged = Array.from(fileList); },
+    _isPdf(f) { return f.type === 'application/pdf' || /\.pdf$/i.test(f.name); },
+    _isImage(f) { return /^image\//.test(f.type) || /\.(png|jpe?g|gif|bmp|tiff?|webp)$/i.test(f.name); },
     async ingest() {
       if (!this.staged.length) return;
+      const pdfs = this.staged.filter(f => this._isPdf(f));
+      const imgs = this.staged.filter(f => this._isImage(f) && !this._isPdf(f));
+      const other = this.staged.filter(f => !this._isPdf(f) && !this._isImage(f));
+      if (other.length) this.$store.app.notify('error', 'Unsupported (skipped): ' + other.map(f => f.name).join(', '));
+      this.staged = [];
       try {
-        const {job_id} = await API.upload('/api/sources/ingest', this.staged);
-        this.staged = []; this._track(job_id, 'Ingest', r => this._summarizeIngest(r));
+        // PDFs → /ingest, images → /ingest-images (Florence-2 caption + OCR).
+        if (pdfs.length) { const {job_id} = await API.upload('/api/sources/ingest', pdfs); this._track(job_id, 'Ingest PDFs', r => this._summarizeIngest(r)); }
+        if (imgs.length) { const {job_id} = await API.upload('/api/sources/ingest-images', imgs); this._track(job_id, 'Ingest images', r => this._summarizeIngest(r)); }
       } catch(e){ this.$store.app.notify('error', e.message); }
     },
     // Ingest/reingest jobs return {filename: <chunk count> | "error: ..."}. Surface

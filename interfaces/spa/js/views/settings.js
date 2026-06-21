@@ -33,5 +33,25 @@ document.addEventListener('alpine:init', () => {
       for (const [k,v] of Object.entries(this.secretEdits)) { if (v) payload[k] = v; }
       try { await API.req('PUT','/api/settings', payload); this.$store.app.notify('success','Saved'); this.load(); } catch(e){ this.$store.app.notify('error', e.message); }
     },
+    // ── Danger zone: complete content reset ──────────────────────────────
+    resetOpen: false, resetPhrase: '', resetting: false,
+    resetReady() { return this.resetPhrase === 'Reset Confirm'; },
+    openReset() { this.resetPhrase = ''; this.resetOpen = true; },
+    closeReset() { this.resetOpen = false; this.resetPhrase = ''; },
+    async confirmReset() {
+      if (!this.resetReady() || this.resetting) return;
+      this.resetting = true;
+      try {
+        await API.req('POST','/api/reset', {confirm: this.resetPhrase});
+        localStorage.removeItem('papermill_chat');  // server can't clear the browser-side chat
+        this.$store.app.notify('success','PaperMill reset — all content cleared');
+        this.closeReset();
+        setTimeout(() => location.reload(), 600);
+      } catch(e) {
+        this.$store.app.notify('error', 'Reset failed: '+e.message);
+      } finally {
+        this.resetting = false;
+      }
+    },
   }));
 });

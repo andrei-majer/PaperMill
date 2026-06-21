@@ -13,7 +13,23 @@
   <template x-if="!$store.app.token">
     <div class="auth-screen" x-data="authGate">
       <div class="card">
-        <div class="card-header"><div class="card-title-group"><h3>PaperMill</h3></div></div>
+        <div class="card-header">
+          <div class="logo">
+            <div class="logo-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                <path d="M12 11.2 V3 Q19 3 19 10 Z"/>
+                <path d="M12.8 12 H21 Q21 19 14 19 Z"/>
+                <path d="M12 12.8 V21 Q5 21 5 14 Z"/>
+                <path d="M11.2 12 H3 Q3 5 10 5 Z"/>
+                <circle cx="12" cy="12" r="1.7"/>
+              </svg>
+            </div>
+            <div class="logo-text">
+              <div class="brand-name">PaperMill</div>
+              <div class="brand-sub">RAG authoring</div>
+            </div>
+          </div>
+        </div>
         <div class="card-body">
           <p class="auth-hint">Enter your API token to continue.</p>
           <div class="auth-input-row">
@@ -21,6 +37,14 @@
             <button class="btn btn-primary" @click="submit()" :disabled="busy">Unlock</button>
           </div>
           <p class="auth-error" x-show="error" x-text="error"></p>
+          <div class="auth-where">
+            <div class="auth-where-title">Where do I find my token?</div>
+            <ul>
+              <li>In <code>data/settings.json</code> under the <code>api_token</code> key.</li>
+              <li>Printed to the <strong>server console</strong> on first launch ("Generated new API token…").</li>
+              <li>Or set your own via the <code>API_TOKEN</code> environment variable before starting the server.</li>
+            </ul>
+          </div>
           <p class="api-security-notice">The token is stored in this browser's localStorage so you stay signed in. Clear it by signing out or clearing site data.</p>
         </div>
       </div>
@@ -93,8 +117,8 @@
   <div class="card">
     <div class="card-body">
       <div class="dropzone" @dragover.prevent @drop.prevent="stage($event.dataTransfer.files)" @click="$refs.fileInput.click()">
-        <input type="file" multiple accept="application/pdf" x-ref="fileInput" style="display:none" @change="stage($event.target.files)" />
-        <div class="dropzone-content"><i data-lucide="upload-cloud"></i><p>Drop PDFs here or click to choose</p></div>
+        <input type="file" multiple accept="application/pdf,image/*" x-ref="fileInput" style="display:none" @change="stage($event.target.files)" />
+        <div class="dropzone-content"><i data-lucide="upload-cloud"></i><p>Drop PDFs or images here, or click to choose</p><span class="dropzone-sub">Images are OCR'd &amp; captioned (Florence-2) before embedding</span></div>
       </div>
       <template x-if="staged.length">
         <div class="staged-list">
@@ -118,18 +142,30 @@
 
   <div class="card table-card">
     <table class="data-table">
-      <thead><tr><th>Paper</th><th>Name</th><th>Tree index</th><th class="cell-actions">Actions</th></tr></thead>
+      <thead><tr>
+        <th>Paper</th>
+        <th class="th-sort" @click="sortBy('name')">Name <span class="sort-ind" x-text="sortArrow('name')"></span></th>
+        <th class="th-sort" @click="sortBy('type')">Type <span class="sort-ind" x-text="sortArrow('type')"></span></th>
+        <th class="th-sort" @click="sortBy('added')">Added <span class="sort-ind" x-text="sortArrow('added')"></span></th>
+        <th class="th-sort" @click="sortBy('tree')">Tree index <span class="sort-ind" x-text="sortArrow('tree')"></span></th>
+        <th class="cell-actions">Actions</th>
+      </tr></thead>
       <tbody>
-        <tr x-show="!sources.length"><td colspan="4" class="empty-state">No sources yet — drop a PDF above to ingest.</td></tr>
-        <template x-for="s in sources" :key="s.name">
+        <tr x-show="!sources.length"><td colspan="6" class="empty-state">No sources yet — drop a PDF or image above to ingest.</td></tr>
+        <template x-for="s in sortedSources()" :key="s.name">
           <tr>
             <td><input type="checkbox" :checked="inPaper(s.name)" @change="togglePaper(s.name)" /></td>
             <td class="cell-path" x-text="s.name"></td>
-            <td><span class="badge" :class="s.tree_indexed?'badge-success':''" x-text="s.tree_indexed?'indexed':'none'"></span></td>
+            <td><span class="badge type-badge" :class="s.type==='image'?'type-image':'type-pdf'" x-text="(s.type||'pdf').toUpperCase()"></span></td>
+            <td x-text="s.added ? new Date(s.added).toLocaleDateString() : '—'"></td>
+            <td>
+              <span x-show="s.type!=='image'" class="badge" :class="s.tree_indexed?'badge-success':''" x-text="s.tree_indexed?'indexed':'none'"></span>
+              <span x-show="s.type==='image'" class="cell-muted">—</span>
+            </td>
             <td class="cell-actions">
               <div class="row-actions">
-                <button class="btn btn-sm btn-ghost" x-show="!s.tree_indexed" @click="buildTree(s.name)">Build tree</button>
-                <button class="btn btn-sm btn-ghost" x-show="s.tree_indexed" @click="delTree(s.name)">Drop tree</button>
+                <button class="btn btn-sm btn-ghost" x-show="s.type!=='image' && !s.tree_indexed" @click="buildTree(s.name)">Build tree</button>
+                <button class="btn btn-sm btn-ghost" x-show="s.type!=='image' && s.tree_indexed" @click="delTree(s.name)">Drop tree</button>
                 <button class="btn btn-sm btn-danger" @click="del(s.name)">Delete</button>
               </div>
             </td>
@@ -413,18 +449,36 @@
     </div>
   </div>
   <div class="card table-card"><table class="data-table">
-    <thead><tr><th>#</th><th>Label</th><th>File</th></tr></thead>
+    <thead><tr><th>#</th><th>Label</th><th>Saved</th><th>Sections</th><th class="cell-actions">Actions</th></tr></thead>
     <tbody>
-      <tr x-show="!versions.length"><td colspan="3" class="empty-state">No versions yet — save one above.</td></tr>
+      <tr x-show="!versions.length"><td colspan="5" class="empty-state">No versions yet — save one above.</td></tr>
       <template x-for="v in versions" :key="v.version">
-      <tr><td class="cell-num" x-text="v.version"></td><td x-text="v.label"></td><td class="cell-path" x-text="v.filename"></td></tr>
+      <tr>
+        <td class="cell-num" x-text="v.version"></td>
+        <td x-text="v.label"></td>
+        <td x-text="v.timestamp ? new Date(v.timestamp).toLocaleString() : '—'"></td>
+        <td><span class="badge" x-text="(v.sections_drafted ?? '?') + '/' + (v.total_sections ?? '?')"></span></td>
+        <td class="cell-actions"><div class="row-actions">
+          <button class="btn btn-sm btn-ghost" @click="downloadVersion(v)"><i data-lucide="download"></i> Download</button>
+          <button class="btn btn-sm btn-danger" @click="delVersion(v)">Delete</button>
+        </div></td>
+      </tr>
     </template></tbody>
   </table></div>
-  <div class="card"><div class="card-header"><div class="card-title">Diff</div>
-    <div class="header-actions"><input type="number" x-model.number="diffA" placeholder="a" style="width:5rem" />
-      <input type="number" x-model.number="diffB" placeholder="b" style="width:5rem" />
-      <button class="btn btn-sm" @click="showDiff()">Compare</button></div></div>
-    <div class="card-body"><pre class="docs-pre" x-text="diff"></pre></div></div>
+  <div class="card"><div class="card-header"><div class="card-title">Compare versions</div>
+    <div class="header-actions" x-show="versions.length >= 2">
+      <select x-model.number="diffA"><template x-for="v in versions" :key="v.version"><option :value="v.version" x-text="'v'+v.version+' · '+v.label"></option></template></select>
+      <span class="diff-vs">vs</span>
+      <select x-model.number="diffB"><template x-for="v in versions" :key="v.version"><option :value="v.version" x-text="'v'+v.version+' · '+v.label"></option></template></select>
+      <button class="btn btn-sm btn-primary" @click="showDiff()">Compare</button></div></div>
+    <div class="card-body">
+      <p class="empty-state" x-show="versions.length < 2" style="border:none">Save at least two versions to compare them.</p>
+      <p class="diff-empty" x-show="versions.length >= 2 && !diffed">Pick two versions and click Compare. Lines added in the newer version are green; removed lines are red.</p>
+      <div class="diff-view" x-show="diffed">
+        <p class="diff-empty" x-show="diffed && !diff">No differences between these versions.</p>
+        <template x-for="(l,i) in diffLines()" :key="i"><div class="diff-line" :class="l.cls" x-text="l.text || ' '"></div></template>
+      </div>
+    </div></div>
 </section>
           <section x-show="$store.app.route==='/settings'" x-data="settingsView">
   <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div>
@@ -453,6 +507,36 @@
         </div>
       </div>
     </template>
+
+    <div class="card danger-zone">
+      <div class="card-header"><div class="card-title danger-title">Danger zone</div></div>
+      <div class="card-body">
+        <div class="danger-row">
+          <div class="danger-copy">
+            <strong>Reset PaperMill</strong>
+            <span>Permanently deletes all sources, sections, wiki, bibliography, versions and scan history. Provider settings, API keys and your token are kept.</span>
+          </div>
+          <button class="btn btn-danger" @click="openReset()">Reset PaperMill</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset confirmation modal -->
+  <div class="modal-backdrop" x-show="resetOpen" x-cloak @click.self="closeReset()" x-transition.opacity>
+    <div class="modal">
+      <div class="modal-header"><span class="card-title danger-title">Reset PaperMill</span>
+        <button class="btn btn-ghost btn-icon" @click="closeReset()" title="Cancel"><i data-lucide="x"></i></button></div>
+      <div class="modal-body">
+        <p class="modal-warn">This permanently deletes <strong>all content</strong> — sources, ingested chunks, sections, wiki, bibliography, export versions and scan history. This cannot be undone.</p>
+        <p class="modal-hint">Type <code>Reset Confirm</code> to enable the reset.</p>
+        <input class="modal-input" x-model="resetPhrase" placeholder="Reset Confirm" @keydown.enter="confirmReset()" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" @click="closeReset()">Cancel</button>
+        <button class="btn btn-danger" :disabled="!resetReady() || resetting" @click="confirmReset()" x-text="resetting ? 'Resetting…' : 'Reset everything'"></button>
+      </div>
+    </div>
   </div>
 </section>
         </main>
