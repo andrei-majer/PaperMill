@@ -6,7 +6,10 @@ reports/scan_history.json.lock
 quarantine/
 
 # Data — PDFs, images, and user content (keep structure via .gitkeep)
-data/pdfs/*.pdf
+# Ignore everything dropped into data/pdfs (PDFs AND images — uploads of both
+# land here), but keep the directory placeholder.
+data/pdfs/*
+!data/pdfs/.gitkeep
 data/images/
 paper_sections/
 versions/
