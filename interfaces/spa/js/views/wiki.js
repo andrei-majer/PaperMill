@@ -69,7 +69,7 @@ document.addEventListener('alpine:init', () => {
           {selector:'.faded', style:{'opacity':0.12, 'text-opacity':0.12}},
           {selector:'node:selected', style:{'border-width':3, 'border-color':'#f59e0b'}},
         ],
-        layout: this._layoutOpts(),
+        layout: {name:'preset'},
       });
       this._cy.on('mouseover','node', e => {
         const keep = e.target.closedNeighborhood();
@@ -82,6 +82,7 @@ document.addEventListener('alpine:init', () => {
         this._cy.animate({fit:{eles: evt.target.closedNeighborhood(), padding:60}}, {duration:300});
       });
       this.applyFilters();
+      this._runLayout();
     },
     search() {
       const q = (this.searchQuery||'').trim().toLowerCase();
@@ -108,8 +109,14 @@ document.addEventListener('alpine:init', () => {
         }
       });
     },
+    _runLayout() {
+      if (!this._cy) return;
+      const l = this._cy.layout(this._layoutOpts());
+      l.one('layoutstop', () => { this._cy.resize(); this._cy.fit(undefined, 40); });
+      l.run();
+    },
     fit() { if (this._cy) this._cy.fit(undefined, 40); },
-    relayout() { if (this._cy) this._cy.layout(this._layoutOpts()).run(); },
+    relayout() { this._runLayout(); },
     destroyGraph() { if (this._cy) { this._cy.destroy(); this._cy = null; } },
   }));
 });
