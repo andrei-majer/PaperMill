@@ -47,7 +47,8 @@ async def page(kind: str, slug: str):
     from interfaces.api.safety import safe_page_path
     p = safe_page_path(kind, slug,
                        concepts_dir=config.WIKI_CONCEPTS_DIR,
-                       entities_dir=config.WIKI_ENTITIES_DIR)
+                       entities_dir=config.WIKI_ENTITIES_DIR,
+                       docs_dir=config.WIKI_DOCS_DIR)
     if not p.exists():
         raise HTTPException(status_code=404, detail="No such wiki page")
     return {"markdown": await run_in_threadpool(p.read_text, encoding="utf-8")}
@@ -63,15 +64,29 @@ def _page_wikilinks(key: str) -> list[str]:
 
 def _build_graph(manifest: dict) -> dict:
     nodes, ids = [], set()
+    for name in manifest.get("docs", {}):
+        nodes.append({"id": name, "label": name, "kind": "docs"}); ids.add(name)
     for kind in ("concepts", "entities"):
         for slug, e in manifest.get(kind, {}).items():
             nodes.append({"id": slug, "label": e["canonical_name"], "kind": kind}); ids.add(slug)
     edges = []
+    for name, contrib in manifest.get("docs", {}).items():
+        if name not in ids:
+            continue
+        for tgt in list(contrib.get("concepts", [])) + list(contrib.get("entities", [])):
+            if tgt in ids:                          # drop dangling contribution edges
+                edges.append({"source": name, "target": tgt, "etype": "contrib"})
     for key in manifest.get("pages", {}):
         src = key.split("/", 1)[1]
         for tgt in _page_wikilinks(key):
-            if src in ids and tgt in ids:          # drop dangling edges
-                edges.append({"source": src, "target": tgt})
+            if src in ids and tgt in ids:           # drop dangling wikilink edges
+                edges.append({"source": src, "target": tgt, "etype": "link"})
+    deg = {}
+    for e in edges:
+        deg[e["source"]] = deg.get(e["source"], 0) + 1
+        deg[e["target"]] = deg.get(e["target"], 0) + 1
+    for n in nodes:
+        n["degree"] = deg.get(n["id"], 0)
     return {"nodes": nodes, "edges": edges}
 
 

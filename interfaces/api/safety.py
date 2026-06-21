@@ -28,12 +28,22 @@ def safe_name(name: str, base: Path) -> str:
     return candidate
 
 
-def safe_page_path(kind: str, slug: str, *, concepts_dir: Path, entities_dir: Path) -> Path:
+def safe_page_path(kind: str, slug: str, *, concepts_dir: Path, entities_dir: Path,
+                   docs_dir: Path | None = None) -> Path:
     """Validate a wiki ``kind``/``slug`` pair and return the resolved page path.
 
-    ``kind`` is constrained to the known page kinds and ``slug`` to a strict
-    charset; the resolved path must stay under its base. Raises HTTP 400.
+    ``concepts``/``entities`` slugs use a strict charset; ``docs`` slugs are
+    raw PDF filenames validated via ``safe_name``. The resolved path must stay
+    under its base. Raises HTTP 400.
     """
+    if kind == "docs":
+        if docs_dir is None:
+            raise HTTPException(status_code=400, detail=f"invalid kind: {kind!r}")
+        name = safe_name(slug, docs_dir)
+        path = (docs_dir / f"{name}.md").resolve()
+        if not path.is_relative_to(docs_dir.resolve()):
+            raise HTTPException(status_code=400, detail=f"invalid slug: {slug!r}")
+        return path
     if kind not in ("concepts", "entities"):
         raise HTTPException(status_code=400, detail=f"invalid kind: {kind!r}")
     if not _SLUG_RE.match(slug or ""):

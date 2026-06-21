@@ -217,10 +217,35 @@
     </div></div>
   <template x-if="progress"><div class="card"><div class="card-body"><div x-text="progress.message"></div><progress :value="progress.current" :max="progress.total||1"></progress></div></div></template>
   <div class="dashboard-layout">
-    <div class="card"><div class="card-header"><div class="card-title">Graph</div></div>
-      <div class="card-body"><div x-ref="graph" style="height:480px"></div></div></div>
+    <div class="card"><div class="card-header"><div class="card-title">Graph</div>
+      <div class="header-actions wiki-toolbar">
+        <input x-model="searchQuery" @keydown.enter="search()" placeholder="Find node…" style="max-width:150px" />
+        <label class="wiki-filter"><input type="checkbox" x-model="show.docs" @change="applyFilters()"> Docs</label>
+        <label class="wiki-filter"><input type="checkbox" x-model="show.concepts" @change="applyFilters()"> Concepts</label>
+        <label class="wiki-filter"><input type="checkbox" x-model="show.entities" @change="applyFilters()"> Entities</label>
+        <label class="wiki-filter"><input type="checkbox" x-model="hideOrphans" @change="applyFilters()"> Hide orphans</label>
+        <button class="btn btn-sm btn-secondary" @click="fit()">Fit</button>
+        <button class="btn btn-sm btn-secondary" @click="relayout()">Re-layout</button>
+      </div></div>
+      <div class="card-body">
+        <div class="wiki-legend">
+          <span><i class="lg-dot lg-doc"></i>Document</span>
+          <span><i class="lg-dot lg-concept"></i>Concept</span>
+          <span><i class="lg-dot lg-entity"></i>Entity</span>
+        </div>
+        <div x-ref="graph" style="height:480px"></div></div></div>
     <div class="card"><div class="card-header"><div class="card-title">Page</div></div>
-      <div class="card-body"><div class="docs-pre" x-html="renderMd(pageMarkdown) || 'Click a node to view its page.'"></div></div></div>
+      <div class="card-body">
+        <div class="docs-pre" x-html="renderMd(pageMarkdown) || 'Click a node to view its page.'"></div>
+        <div class="wiki-sources" x-show="pageSources.length">
+          <div class="wiki-sources-label">Derived from sources</div>
+          <div class="wiki-source-chips">
+            <template x-for="(s,i) in pageSources" :key="i">
+              <span class="wiki-source-chip"><i data-lucide="file-text"></i><span class="wiki-source-file" x-text="s.file"></span><span class="wiki-source-pages" x-show="s.pages" x-text="s.pages"></span></span>
+            </template>
+          </div>
+        </div>
+      </div></div>
   </div>
 </section>
           <section x-show="$store.app.route==='/biblio'" x-data="biblioView">
@@ -346,6 +371,9 @@
   <script src="js/views/writing.js"></script>
   <script src="js/views/chat.js"></script>
   <script src="vendor/cytoscape.min.js"></script>
+  <script src="vendor/layout-base.min.js"></script>
+  <script src="vendor/cose-base.min.js"></script>
+  <script src="vendor/cytoscape-fcose.min.js"></script>
   <script src="js/views/wiki.js"></script>
   <script src="js/views/bibliography.js"></script>
   <script src="js/views/scanner.js"></script>

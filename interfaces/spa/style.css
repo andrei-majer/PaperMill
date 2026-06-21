@@ -2070,3 +2070,22 @@ table tbody tr:last-child td { border-bottom: none; }
    .btn { display: inline-flex } otherwise override the UA's [hidden] style
    (this kept the reindex Cancel button visible at rest). */
 [hidden] { display: none !important; }
+
+/* Wiki graph toolbar + legend */
+.wiki-toolbar { flex-wrap: wrap; gap: .4rem; align-items: center; }
+.wiki-filter { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; white-space: nowrap; }
+.wiki-legend { display: flex; gap: 1rem; margin-bottom: .5rem; font-size: .8rem; color: var(--text-muted, #64748b); }
+.wiki-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.lg-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.lg-dot.lg-doc { background: #6366f1; border-radius: 3px; }
+.lg-dot.lg-concept { background: #0ea5e9; }
+.lg-dot.lg-entity { background: #10b981; }
+
+/* Wiki Page panel — "Derived from sources" provenance chips */
+.wiki-sources { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.wiki-sources-label { font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin-bottom: 8px; }
+.wiki-source-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wiki-source-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 3px 8px; }
+.wiki-source-chip i { width: 12px; height: 12px; flex-shrink: 0; color: var(--color-primary); }
+.wiki-source-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-source-pages { flex-shrink: 0; color: var(--color-primary); }
