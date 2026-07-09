@@ -8,7 +8,7 @@
 
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
+[![FastAPI](https://img.shields.io/badge/UI-FastAPI%20%2B%20Alpine.js-009688.svg)](https://fastapi.tiangolo.com/)
 
 </div>
 
@@ -59,7 +59,7 @@ Both modes return results in the same format — the generation pipeline works i
 - **📎 Export** — .docx with configurable academic formatting, page breaks, auto-generated References chapter with APA hanging indent
 - **🛡️ Content Safety Scanner** — Defense-in-depth against prompt injection and exfiltration (regex + heuristic + LLM classifier)
 - **🔄 5 LLM Providers** — Ollama, LM Studio, Claude, OpenAI, OpenRouter — switch at runtime. Any OpenAI-compatible API (e.g. DeepSeek V4) works via the `openai` provider by setting `OPENAI_BASE_URL`
-- **🖥️ Dual Interface** — CLI REPL and Streamlit web UI
+- **🖥️ Dual Interface** — CLI REPL and a FastAPI + Alpine.js web UI
 
 ---
 
@@ -113,7 +113,7 @@ ollama pull gemma4:e4b
 ### 3. Run
 
 ```bash
-python run_streamlit.py    # Web UI → http://localhost:8501
+python run_api.py          # Web UI → http://localhost:8000
 python run_cli.py          # CLI mode
 ```
 
@@ -140,7 +140,7 @@ python run_cli.py          # CLI mode
 
 | Component | RAM estimate |
 |---|---|
-| OS + Streamlit + LanceDB | ~2–3 GB |
+| OS + FastAPI + LanceDB | ~2–3 GB |
 | Jina v3 embeddings (local) | ~600 MB |
 | Florence-2-large (image ingest) | ~2.5 GB |
 | Ollama llama3.1:8b Q4 | ~4.7 GB |
@@ -203,13 +203,14 @@ Free text input triggers RAG-powered chat using the current retrieval mode.
 
 Both include **overwrite confirmation** and **one-step undo**.
 
-### Streamlit UI
+### Web UI
 
-The web interface provides:
+Buildless Alpine.js SPA served by the FastAPI backend, with sidebar navigation across dashboard, sources, writing, chat, wiki, bibliography, scanner, export, and settings views:
 
-- **Sidebar:** LLM provider switcher, embedding settings, paper sections manager, export settings, bibliography, source management with tree index controls, content scanner dashboard
-- **Chat tab:** Research chat with retrieval mode toggle (Vector/Tree), source citations, persistent history
-- **Section Viewer:** Read/edit drafted sections, word count progress, citation audit, single section export
+- **Sources:** Upload/manage PDFs and images, tree index controls, per-paper source scoping
+- **Chat:** Research chat with retrieval mode toggle (Vector/Tree), source citations, persistent history
+- **Writing:** Draft/rewrite sections, word count progress, citation audit, outline editor, single section export
+- **Wiki:** Auto-generated concept/entity graph derived from ingested sources
 
 ---
 
@@ -272,7 +273,7 @@ These are particularly worth doing on a 16 GB Apple Silicon box, where the scann
 | PDF Parsing | [pdfplumber](https://github.com/jsvine/pdfplumber) + [pypdf](https://github.com/py-pdf/pypdf) |
 | LLM | [Ollama](https://ollama.com/), [LM Studio](https://lmstudio.ai/), Claude, OpenAI, OpenRouter |
 | Doc Export | python-docx |
-| Web UI | [Streamlit](https://streamlit.io/) |
+| Web UI | [FastAPI](https://fastapi.tiangolo.com/) + [Alpine.js](https://alpinejs.dev/) (buildless SPA) |
 | Safety Scanner | Regex + heuristic + LLM classifier |
 
 ---
@@ -283,7 +284,7 @@ These are particularly worth doing on a 16 GB Apple Silicon box, where the scann
 PaperMill/
 ├── config.py                  # All configuration constants
 ├── run_cli.py                 # CLI entry point
-├── run_streamlit.py           # Streamlit entry point
+├── run_api.py                 # Web UI entry point (FastAPI)
 ├── core/
 │   ├── scanner.py             # Content safety scanner
 │   ├── ingestion.py           # PDF ingestion pipeline
@@ -301,7 +302,8 @@ PaperMill/
 │   └── versioning.py          # Snapshot versioning
 ├── interfaces/
 │   ├── cli.py                 # CLI REPL
-│   └── streamlit_app.py       # Streamlit web UI
+│   ├── api/                   # FastAPI backend (routers, auth, jobs, SSE streaming)
+│   └── spa/                   # Alpine.js SPA frontend (buildless, vendored deps)
 ├── data/
 │   ├── pdfs/                  # Reference PDFs
 │   ├── images/                # Images for ingestion

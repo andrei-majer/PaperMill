@@ -44,9 +44,6 @@ Pillow>=10.0.0
 # Document export
 python-docx>=1.1.0
 
-# Web UI
-streamlit>=1.41.0
-
 # Utilities
 filelock>=3.12.0
 
