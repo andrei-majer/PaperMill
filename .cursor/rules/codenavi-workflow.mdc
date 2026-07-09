@@ -1,0 +1,28 @@
+---
+description: CodeNavi MCP workflow — primary codebase exploration when codenavi is connected
+alwaysApply: true
+---
+
+# CodeNavi workflow
+
+When CodeNavi MCP is available, use it as the primary exploration path for this project.
+
+## Isolation and sequencing
+
+- Search/intelligence tools (`semantic_search`, `grep_search`, `file_search`, `codebase_overview`, `symbol_search`, `find_callers`, reindex tools, etc.) run **alone** in their own turn — never batched with Bash, Grep, Read, or edits.
+- `read_file` is safe alongside other tools.
+- One CodeNavi call at a time; read results before the next call.
+
+## Discovery order
+
+1. `semantic_search` (`limit=5`) for how/where questions
+2. `read_file` on top hits
+3. `grep_search` or `rg` for exact symbols/strings only after discovery
+4. `file_search` for known paths
+5. `codebase_overview` when orienting
+
+PaperMill-specific query hints and subsystem keywords: `.agents/rules/codenavi_efficiency.md`.
+
+## Maintenance
+
+After significant edits: `reindex_incremental` with `codebase=papermill`.
