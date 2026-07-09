@@ -42,6 +42,17 @@ def test_get_defaults_openai_base_url_when_unset(monkeypatch):
     assert body["openai_polish_model"] == "gpt-5.5"
 
 
+def test_get_defaults_unsaved_api_keys_to_unset(monkeypatch):
+    monkeypatch.setattr(config, "API_TOKEN", "t0ken")
+    monkeypatch.setattr(config, "_load_settings", lambda: {"llm_provider": "ollama"})
+    c = TestClient(create_app())
+    body = c.get("/api/settings", headers=H).json()
+    assert body["openai_api_key"] == "unset"
+    assert body["openrouter_api_key"] == "unset"
+    assert body["embedding_api_key"] == "unset"
+    assert body["anthropic_api_key"] == "unset"
+
+
 def test_get_prefers_persisted_openai_base_url(monkeypatch):
     monkeypatch.setattr(config, "API_TOKEN", "t0ken")
     monkeypatch.setattr(

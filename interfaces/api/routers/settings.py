@@ -18,6 +18,7 @@ _DEFAULT_VISIBLE_KEYS = {
     "openai_base_url": "",
     "openai_draft_model": "gpt-5.4-mini",
     "openai_polish_model": "gpt-5.5",
+    **{k: "" for k in _SECRET_KEYS if k != "api_token"},  # api_token is always already set
 }
 
 
