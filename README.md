@@ -112,10 +112,21 @@ ollama pull gemma4:e4b
 
 ### 3. Run
 
+**Windows:**
 ```bash
 python run_api.py          # Web UI → http://localhost:8000
 python run_cli.py          # CLI mode
 ```
+
+**Linux (using the automated wrapper script):**
+```bash
+./run_papermill.sh web-ui  # Web UI → http://localhost:8000 (binds to data/settings.json host)
+./run_papermill.sh cli     # CLI mode
+./run_papermill.sh test    # Run pytest suite
+```
+
+> [!TIP]
+> **Remote Workstation Access:** To browse the Web UI from another workstation on your local network (e.g., `http://192.168.1.15:8000/`), edit `data/settings.json` and add `"api_host": "0.0.0.0"`. This binds the server to all network interfaces.
 
 <details>
 <summary><b>Prerequisites</b></summary>
