@@ -55,6 +55,7 @@ def _reload_settings() -> None:
     global DOCX_LINE_SPACING, DOCX_MARGIN_INCHES
     global EMBEDDING_PROVIDER, EMBEDDING_MODEL, EMBEDDING_DIM, EMBEDDING_API_KEY, LAST_EMBEDDING_MODEL
     global LLM_PROVIDER, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+    global OPENAI_BASE_URL, OPENAI_DRAFT_MODEL, OPENAI_POLISH_MODEL
     global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
     global API_HOST, API_PORT, API_CORS_ORIGINS, API_TOKEN
     global PAPER_SOURCES
@@ -79,6 +80,9 @@ def _reload_settings() -> None:
     ANTHROPIC_API_KEY = _user_settings.get("anthropic_api_key", os.environ.get("ANTHROPIC_API_KEY", ""))
     OPENAI_API_KEY = _user_settings.get("openai_api_key", os.environ.get("OPENAI_API_KEY", ""))
     OPENROUTER_API_KEY = _user_settings.get("openrouter_api_key", os.environ.get("OPENROUTER_API_KEY", ""))
+    OPENAI_BASE_URL = _user_settings.get("openai_base_url", os.environ.get("OPENAI_BASE_URL", ""))
+    OPENAI_DRAFT_MODEL = _user_settings.get("openai_draft_model", os.environ.get("OPENAI_DRAFT_MODEL", "gpt-5.4-mini"))
+    OPENAI_POLISH_MODEL = _user_settings.get("openai_polish_model", os.environ.get("OPENAI_POLISH_MODEL", "gpt-5.5"))
     WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
     WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
     WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
@@ -155,9 +159,10 @@ LMSTUDIO_POLISH_MODEL = os.environ.get("LMSTUDIO_POLISH_MODEL", "")
 
 # ── OpenAI (also works with HuggingFace Inference Endpoints) ─────────────
 OPENAI_API_KEY = _user_settings.get("openai_api_key", os.environ.get("OPENAI_API_KEY", ""))
-OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "")  # e.g. https://xyz.endpoints.huggingface.cloud/v1
-OPENAI_DRAFT_MODEL = os.environ.get("OPENAI_DRAFT_MODEL", "gpt-5.4-mini")
-OPENAI_POLISH_MODEL = os.environ.get("OPENAI_POLISH_MODEL", "gpt-5.5")
+# e.g. https://api.deepseek.com/v1 — any OpenAI-compatible endpoint
+OPENAI_BASE_URL = _user_settings.get("openai_base_url", os.environ.get("OPENAI_BASE_URL", ""))
+OPENAI_DRAFT_MODEL = _user_settings.get("openai_draft_model", os.environ.get("OPENAI_DRAFT_MODEL", "gpt-5.4-mini"))
+OPENAI_POLISH_MODEL = _user_settings.get("openai_polish_model", os.environ.get("OPENAI_POLISH_MODEL", "gpt-5.5"))
 
 # ── OpenRouter ────────────────────────────────────────────────────────────
 OPENROUTER_API_KEY = _user_settings.get("openrouter_api_key", os.environ.get("OPENROUTER_API_KEY", ""))

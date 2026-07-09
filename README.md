@@ -331,8 +331,8 @@ PaperMill/
 | `OLLAMA_DRAFT_MODEL` | `llama3.1:latest` | Ollama model for drafting and chat |
 | `OLLAMA_POLISH_MODEL` | `gemma4:e4b` | Ollama model for rewriting |
 | `LMSTUDIO_URL` | `http://localhost:1234/v1` | LM Studio API endpoint |
-| `OPENAI_BASE_URL` | *(empty)* | Override OpenAI base URL — point at any OpenAI-compatible API (e.g. `https://api.deepseek.com/v1` for DeepSeek V4; same key/model vars, no code changes) |
-| `OPENAI_DRAFT_MODEL` | `gpt-5.4-mini` | OpenAI model for drafting (e.g. `deepseek-v4-flash`) |
+| `OPENAI_BASE_URL` | *(empty)* | Override OpenAI base URL — point at any OpenAI-compatible API (e.g. `https://api.deepseek.com/v1` for DeepSeek V4; same key/model vars, no code changes). Also editable at runtime in Settings → Providers & models, no restart needed |
+| `OPENAI_DRAFT_MODEL` | `gpt-5.4-mini` | OpenAI model for drafting (e.g. `deepseek-v4-flash`). Also editable in Settings |
 | `OPENROUTER_DRAFT_MODEL` | `google/gemini-2.5-flash-preview` | OpenRouter model for drafting |
 | `EMBEDDING_PROVIDER` | `local` | `local`, `ollama`, or `openai` |
 | `SCANNER_LLM_ESCALATION` | `True` | Enable LLM classifier escalation |

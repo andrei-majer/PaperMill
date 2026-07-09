@@ -30,3 +30,25 @@ def test_put_calls_save(monkeypatch):
     c = TestClient(create_app())
     r = c.put("/api/settings", json={"llm_provider": "claude"}, headers=H)
     assert r.status_code == 200 and saved["llm_provider"] == "claude"
+
+
+def test_get_defaults_openai_base_url_when_unset(monkeypatch):
+    monkeypatch.setattr(config, "API_TOKEN", "t0ken")
+    monkeypatch.setattr(config, "_load_settings", lambda: {"llm_provider": "ollama"})
+    c = TestClient(create_app())
+    body = c.get("/api/settings", headers=H).json()
+    assert body["openai_base_url"] == ""
+    assert body["openai_draft_model"] == "gpt-5.4-mini"
+    assert body["openai_polish_model"] == "gpt-5.5"
+
+
+def test_get_prefers_persisted_openai_base_url(monkeypatch):
+    monkeypatch.setattr(config, "API_TOKEN", "t0ken")
+    monkeypatch.setattr(
+        config,
+        "_load_settings",
+        lambda: {"llm_provider": "openai", "openai_base_url": "https://api.deepseek.com/v1"},
+    )
+    c = TestClient(create_app())
+    body = c.get("/api/settings", headers=H).json()
+    assert body["openai_base_url"] == "https://api.deepseek.com/v1"

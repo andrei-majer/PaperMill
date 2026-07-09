@@ -12,11 +12,18 @@ _SECRET_KEYS = {
     "embedding_api_key",
     "api_token",
 }
+# Keys with defaults in config.py that aren't necessarily persisted yet — always
+# shown in Settings so they're discoverable and editable without an env var.
+_DEFAULT_VISIBLE_KEYS = {
+    "openai_base_url": "",
+    "openai_draft_model": "gpt-5.4-mini",
+    "openai_polish_model": "gpt-5.5",
+}
 
 
 @router.get("/settings")
 async def get_settings():
-    s = dict(config._load_settings())
+    s = {**_DEFAULT_VISIBLE_KEYS, **config._load_settings()}
     for k in _SECRET_KEYS:
         if k in s:
             s[k] = "set" if s[k] else "unset"

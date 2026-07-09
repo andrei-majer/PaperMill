@@ -25,3 +25,21 @@ def test_wiki_settings_reload_round_trip():
     finally:
         config.SETTINGS_PATH.write_text(__import__("json").dumps(original, indent=2), encoding="utf-8")
         config._reload_settings()
+
+
+def test_openai_base_url_settings_reload_round_trip():
+    import config
+    importlib.reload(config)
+    original = config._load_settings()
+    try:
+        config.save_settings({
+            "openai_base_url": "https://api.deepseek.com/v1",
+            "openai_draft_model": "deepseek-v4-flash",
+            "openai_polish_model": "deepseek-v4-pro",
+        })
+        assert config.OPENAI_BASE_URL == "https://api.deepseek.com/v1"
+        assert config.OPENAI_DRAFT_MODEL == "deepseek-v4-flash"
+        assert config.OPENAI_POLISH_MODEL == "deepseek-v4-pro"
+    finally:
+        config.SETTINGS_PATH.write_text(__import__("json").dumps(original, indent=2), encoding="utf-8")
+        config._reload_settings()
