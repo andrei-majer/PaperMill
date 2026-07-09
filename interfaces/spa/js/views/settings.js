@@ -4,7 +4,51 @@ document.addEventListener('alpine:init', () => {
     secretEdits: {},
     providers: ['ollama','claude','openai','openrouter','lmstudio'],
     embeddingProviders: ['local','ollama','openai'],
-    groups: ['Providers & models','API keys','Export & server','Other'],
+    descriptions: {
+      'paper_title': 'The title of your academic paper, used for outlines and exported document headers.',
+      'llm_provider': 'The LLM provider for drafting and polishing text (Ollama, Claude, OpenAI, etc.).',
+      'openai_base_url': 'Custom endpoint URL if using an OpenAI-compatible API (e.g., DeepSeek, LM Studio).',
+      'openai_draft_model': 'The model name used for drafting when LLM provider is OpenAI (e.g., gpt-4o-mini).',
+      'openai_polish_model': 'The model name used for polishing/rewriting when LLM provider is OpenAI (e.g., gpt-4o).',
+      'embedding_provider': 'Source for vector embeddings. "local" uses Jina v3 on your local GPU/CPU.',
+      'embedding_model': 'The model used for creating vector embeddings (e.g., jinaai/jina-embeddings-v3).',
+      'embedding_dim': 'Vector dimensionality of the embedding model (e.g., 1024 for Jina v3).',
+      'last_embedding_model': 'The last embedding model used (changing this requires re-ingesting your documents).',
+      'anthropic_api_key': 'API key for Anthropic Claude models.',
+      'openai_api_key': 'API key for OpenAI models (or custom compatible endpoints).',
+      'openrouter_api_key': 'API key for OpenRouter service.',
+      'embedding_api_key': 'API key for external embedding APIs (if not local/ollama).',
+      'wiki_auto_compile': 'Automatically compile research concepts and facts into the local Wiki.',
+      'wiki_compile_model_role': 'Which model configuration to use for compiling the Wiki (draft or polish).',
+      'wiki_min_sources': 'Minimum number of unique document sources required to canonicalize a Wiki concept.',
+      'docx_font': 'Font family used in exported Word (.docx) documents (e.g., Times New Roman).',
+      'docx_font_size': 'Font size in points for body text in exported Word documents.',
+      'docx_line_spacing': 'Line spacing multiplier for exported Word documents (e.g., 1.5, 2.0).',
+      'docx_margin_inches': 'Page margin size in inches for exported Word documents.',
+      'api_host': 'IP address the FastAPI backend binds to (0.0.0.0 listens on all interfaces).',
+      'api_port': 'Network port the FastAPI backend runs on.',
+      'api_token': 'Token used to authenticate the frontend SPA with the API backend.'
+    },
+    groupIcons: {
+      'General Settings': 'settings',
+      'Language Models (LLM)': 'brain',
+      'Embeddings': 'database',
+      'API Keys': 'key',
+      'Wiki Compilation': 'book-open',
+      'Document Export': 'file-text',
+      'Server & Security': 'server',
+      'Other': 'help-circle'
+    },
+    groups: [
+      'General Settings',
+      'Language Models (LLM)',
+      'Embeddings',
+      'API Keys',
+      'Wiki Compilation',
+      'Document Export',
+      'Server & Security',
+      'Other'
+    ],
     // Structured data managed in their own views (Writing outline, Sources scoping).
     // They are arrays/objects and must NOT render as flat text inputs ([object Object]).
     hiddenKeys: ['paper_outline','paper_sources'],
@@ -14,18 +58,27 @@ document.addEventListener('alpine:init', () => {
     providerOptions(key) { return key === 'embedding_provider' ? this.embeddingProviders : this.providers; },
     label(k) { return k.replace(/_/g,' ').replace(/\b\w/g, c=>c.toUpperCase()); },
     group(k) {
-      if (this.secretKeys.includes(k)) return 'API keys';
-      if (this.isProvider(k) || k.endsWith('_model') || k.endsWith('_base_url') || k.startsWith('embedding_')) return 'Providers & models';
-      if (k.startsWith('docx_') || k.startsWith('api_')) return 'Export & server';
+      if (k === 'paper_title') return 'General Settings';
+      if (k === 'llm_provider' || k.startsWith('openai_')) return 'Language Models (LLM)';
+      if (k.startsWith('embedding_') && k !== 'embedding_api_key') return 'Embeddings';
+      if (k === 'last_embedding_model') return 'Embeddings';
+      if (k.endsWith('_api_key')) return 'API Keys';
+      if (k.startsWith('wiki_')) return 'Wiki Compilation';
+      if (k.startsWith('docx_')) return 'Document Export';
+      if (k.startsWith('api_')) return 'Server & Security';
       return 'Other';
     },
     // Explicit read order within each group — mirrors how the fields relate
     // (provider selector → its models → keys in the same order; embeddings
     // as their own sub-block). Anything not listed sorts alphabetically after.
     keyOrder: [
+      'paper_title',
       'llm_provider', 'openai_base_url', 'openai_draft_model', 'openai_polish_model',
-      'embedding_provider', 'embedding_model', 'last_embedding_model', 'embedding_dim',
-      'anthropic_api_key', 'openai_api_key', 'openrouter_api_key', 'embedding_api_key', 'api_token',
+      'embedding_provider', 'embedding_model', 'embedding_dim', 'last_embedding_model',
+      'anthropic_api_key', 'openai_api_key', 'openrouter_api_key', 'embedding_api_key',
+      'wiki_auto_compile', 'wiki_compile_model_role', 'wiki_min_sources',
+      'docx_font', 'docx_font_size', 'docx_line_spacing', 'docx_margin_inches',
+      'api_host', 'api_port', 'api_token'
     ],
     groupKeys(g) {
       return Object.keys(this.settings).filter(k =>

@@ -1,8 +1,10 @@
 import importlib, json
 
 
-def test_api_defaults_exist():
-    import config; importlib.reload(config)
+def test_api_defaults_exist(tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "SETTINGS_PATH", tmp_path / "settings.json")
+    config._reload_settings()
     assert config.API_HOST == "127.0.0.1"
     assert isinstance(config.API_PORT, int)
     assert hasattr(config, "API_TOKEN")

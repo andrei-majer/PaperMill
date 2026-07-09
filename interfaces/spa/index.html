@@ -481,16 +481,93 @@
     </div></div>
 </section>
           <section x-show="$store.app.route==='/settings'" x-data="settingsView">
+  <style>
+    .settings-card-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .settings-card-title svg,
+    .settings-card-title i {
+      width: 18px;
+      height: 18px;
+      stroke-width: 2px;
+      color: var(--color-primary);
+    }
+    .setting-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 55%;
+    }
+    .setting-desc {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+      font-weight: normal;
+    }
+    /* Toggle switch style */
+    .setting-switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 22px;
+    }
+    .setting-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .setting-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--border-color);
+      transition: .25s ease;
+      border-radius: 22px;
+    }
+    .setting-slider:before {
+      position: absolute;
+      content: "";
+      height: 16px; width: 16px;
+      left: 3px; bottom: 3px;
+      background-color: #ffffff;
+      transition: .25s ease;
+      border-radius: 50%;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+    }
+    .setting-switch input:checked + .setting-slider {
+      background-color: var(--color-primary);
+    }
+    .setting-switch input:checked + .setting-slider:before {
+      transform: translateX(22px);
+    }
+    .setting-row {
+      align-items: flex-start;
+      padding: 14px 18px;
+    }
+    .setting-control {
+      align-self: center;
+    }
+  </style>
   <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div>
     <div class="header-actions"><button class="btn btn-primary" @click="save()">Save</button></div></div>
-  <div class="settings-page">
+  <div class="settings-page" x-effect="$nextTick(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); })">
     <template x-for="g in groups" :key="g">
       <div class="card settings-group" x-show="groupKeys(g).length">
-        <div class="card-header"><div class="card-title" x-text="g"></div></div>
+        <div class="card-header">
+          <div class="card-title settings-card-title">
+            <i :data-lucide="groupIcons[g]"></i>
+            <span x-text="g"></span>
+          </div>
+        </div>
         <div class="card-body" style="padding:0">
           <template x-for="key in groupKeys(g)" :key="key">
             <div class="setting-row">
-              <label class="setting-label" x-text="label(key)"></label>
+              <div class="setting-info">
+                <label class="setting-label" x-text="label(key)"></label>
+                <span class="setting-desc" x-show="descriptions[key]" x-text="descriptions[key]"></span>
+              </div>
               <div class="setting-control">
                 <template x-if="isProvider(key)">
                   <select x-model="settings[key]"><template x-for="p in providerOptions(key)" :key="p"><option :value="p" x-text="p"></option></template></select>
@@ -498,7 +575,17 @@
                 <template x-if="!isProvider(key) && isSecret(key)">
                   <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />
                 </template>
-                <template x-if="!isProvider(key) && !isSecret(key)">
+                <template x-if="!isProvider(key) && !isSecret(key) && typeof settings[key] === 'boolean'">
+                  <label class="setting-switch">
+                    <input type="checkbox" x-model="settings[key]">
+                    <span class="setting-slider"></span>
+                  </label>
+                </template>
+                <template x-if="!isProvider(key) && !isSecret(key) && typeof settings[key] === 'number'">
+                  <input type="number" x-model.number="settings[key]" 
+                         :step="key === 'docx_line_spacing' || key === 'docx_margin_inches' ? '0.1' : '1'" />
+                </template>
+                <template x-if="!isProvider(key) && !isSecret(key) && typeof settings[key] !== 'boolean' && typeof settings[key] !== 'number'">
                   <input x-model="settings[key]" />
                 </template>
               </div>
