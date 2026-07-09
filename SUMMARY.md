@@ -8,7 +8,7 @@ The system ingests reference PDFs and images, stores them as vector embeddings i
 
 PaperMill does not conduct original research or generate findings. It is a writing tool: the researcher provides the sources, the research questions, and validates the output.
 
-Two interfaces are provided: a command-line REPL and a Streamlit web UI, both sharing the same backend.
+Two interfaces are provided: a command-line REPL and a FastAPI + Alpine.js web UI, both sharing the same core backend.
 
 ---
 
@@ -52,7 +52,7 @@ Two interfaces are provided: a command-line REPL and a Streamlit web UI, both sh
 | LLM (default)   | Ollama — any local model (auto-detected) |
 | LLM (alt)       | LM Studio, Claude Sonnet/Opus, OpenAI GPT-4o, OpenRouter (Gemini, etc.) |
 | Doc Export      | python-docx (configurable formatting) |
-| Web UI          | Streamlit                           |
+| Web UI          | FastAPI + Alpine.js buildless SPA   |
 | Safety Scanner  | Regex + heuristic + LLM classifier (pluggable backends) |
 
 ### Project Structure
@@ -61,7 +61,7 @@ Two interfaces are provided: a command-line REPL and a Streamlit web UI, both sh
 PaperMill/
 ├── config.py                  # Constants, paths, model config, startup validation
 ├── run_cli.py                 # Entry point: python run_cli.py
-├── run_streamlit.py           # Entry point: python run_streamlit.py
+├── run_api.py                 # Entry point: python run_api.py
 ├── requirements.txt           # Python dependencies
 ├── core/
 │   ├── scanner.py             # Content safety scanner (regex/heuristic/LLM)
@@ -80,7 +80,8 @@ PaperMill/
 │   └── versioning.py          # Snapshot versioning with delete
 ├── interfaces/
 │   ├── cli.py                 # REPL with slash commands + persistent chat history
-│   └── streamlit_app.py       # Web UI with runtime provider switching
+│   ├── api/                   # FastAPI backend (routers, auth, jobs, SSE streaming)
+│   └── spa/                   # Alpine.js SPA frontend (buildless, vendored deps)
 ├── data/
 │   ├── pdfs/                  # Drop reference PDFs here
 │   ├── images/                # Drop images here
@@ -127,7 +128,7 @@ Set the Anthropic API key as an environment variable:
 export ANTHROPIC_API_KEY="sk-ant-api03-..."
 ```
 
-The provider can be switched at runtime in the Streamlit sidebar.
+The provider can be switched at runtime in the web UI settings.
 
 ---
 
@@ -135,7 +136,7 @@ The provider can be switched at runtime in the Streamlit sidebar.
 
 ### 1. Add Reference PDFs
 
-Place your reference PDFs in the `data/pdfs/` folder, or upload them through the Streamlit UI (max 20 MB each, multi-file supported). These can include:
+Place your reference PDFs in the `data/pdfs/` folder, or upload them through the web UI Sources view (max 200 MB each, multi-file supported). These can include:
 
 - Legislation and regulations
 - Standards and guidelines
@@ -151,10 +152,10 @@ Place your reference PDFs in the `data/pdfs/` folder, or upload them through the
 python run_cli.py
 ```
 
-**Web UI (Streamlit):**
+**Web UI (FastAPI + Alpine.js SPA):**
 
 ```bash
-python run_streamlit.py
+python run_api.py
 ```
 
 Startup validates configuration (directory writability, Ollama reachability, API key presence) and warns about any issues.
@@ -171,13 +172,13 @@ Before the assistant can use your references, they must be ingested (scanned, pa
 >>> /sources                         # Verify what has been ingested
 ```
 
-**Streamlit:** Use the sidebar file uploader, then click "Scan & ingest". Or click "Ingest all documents" / "Ingest all images" for bulk processing. Both buttons are incremental — already-ingested files are skipped automatically.
+**Web UI:** Use the Sources view file picker, then start ingestion. Or use the bulk ingest controls for documents and images. Uploads are processed as background jobs, and already-ingested files are skipped automatically.
 
 DOIs found in PDF metadata or first-page text are automatically extracted and added to the bibliography.
 
 ### 4. Choose a Retrieval Mode
 
-PaperMill supports two retrieval modes. Toggle between them in the Streamlit chat tab or with `/mode` in the CLI.
+PaperMill supports two retrieval modes. Toggle between them in the web UI Chat view or with `/mode` in the CLI.
 
 **Vector Search (default):** Embedding similarity via LanceDB. Fast, cheap, works offline. Best for broad queries across all sources. Limitation: similarity isn't relevance — no structural understanding of documents.
 
@@ -248,7 +249,7 @@ Once a draft exists, rewrite it for improved quality using the polish model.
 | **Rewrite** | Improves existing text for clarity and rigour | Polish model | Current text + top 8 chunks | `review` |
 
 **Safety features:**
-- **Overwrite confirmation** — If a section already has content, both Draft and Rewrite show a warning and require explicit confirmation before proceeding (Streamlit UI)
+- **Overwrite confirmation** — If a section already has content, both Draft and Rewrite show a warning and require explicit confirmation before proceeding in the web UI
 - **Undo** — Every Draft or Rewrite automatically backs up the previous version. Click Undo to restore it (one level of undo per section)
 
 ### 9. Export to Word Document
@@ -278,7 +279,7 @@ Save snapshots of your paper at milestones and manage versions.
 >>> /diff 1 2                          # Compare version 1 vs version 2
 ```
 
-Versions are saved as timestamped .docx files in the `versions/` folder with metadata tracked in `manifest.json`. Versions can be downloaded or deleted from the Streamlit UI.
+Versions are saved as timestamped .docx files in the `versions/` folder with metadata tracked in `manifest.json`. Versions can be downloaded or deleted from the web UI.
 
 ---
 
@@ -301,7 +302,7 @@ The scanner protects the RAG pipeline against prompt injection and data exfiltra
 2. **HeuristicBackend** — Scores text on imperative command density and second-person pronoun density (0.0-1.0 suspicion score)
 3. **OllamaClassifierBackend** — LLM-based classifier, triggered when heuristic score exceeds threshold. Fail-closed: blocks on parse errors or connection failures
 
-Blocked files are quarantined and a Markdown report is generated. Files can be released from quarantine via CLI or Streamlit UI. Reports and quarantine can be bulk-cleared from the Streamlit dashboard.
+Blocked files are quarantined and a Markdown report is generated. Files can be released from quarantine via CLI or web UI. Reports and quarantine can be bulk-cleared from the Scanner view.
 
 ### Scanner Commands
 
@@ -349,35 +350,25 @@ Free-text input (without `/`) is treated as a research question and processed th
 
 ---
 
-## Streamlit Web UI
+## Web UI
 
-The web interface provides the same functionality with a visual layout:
+The FastAPI backend serves a buildless Alpine.js SPA at `http://localhost:8000/` with visual views for the same core workflows:
 
-- **Sidebar:**
-  - LLM provider switcher (Ollama / LM Studio / Claude / OpenAI / OpenRouter) — takes effect immediately
-  - Embedding provider/model selector (local / Ollama / OpenAI) with auto re-ingest on change
-  - **Write section:**
-    - Paper title editing with inline save
-    - Paper Sections manager (add, remove, reorder, reset)
-    - Section selector with status icons, Draft / Rewrite / Undo buttons
-  - Paper & Export settings (font, size, spacing, margins)
-  - Export & Versioning with download and delete
-  - Bibliography management (DOI add, APA display)
-  - Multi-file PDF upload (max 20 MB each) with batch ingestion
-  - "Ingest all documents" and "Ingest all images" buttons (incremental)
-  - Image upload with single-file ingestion
-  - Ingested sources list with delete buttons and tree index build/delete controls
-  - Content scanner dashboard (rules, reports with clear, quarantine with clear)
-
-- **Main Area:**
-  - **Chat tab:** Conversational research interface with retrieval mode toggle (Vector/Tree Search), source citations, persistent history, and clear history button
-  - **Section Viewer tab:** Read and review drafted sections with inline editor, word count, and citation audit
+- **Dashboard:** Source, section, and wiki status at a glance.
+- **Sources:** Multi-file PDF/image upload (max 200 MB each), background ingest jobs, source deletion, tree index build/delete controls, and per-paper source scoping.
+- **Writing:** Paper title editing, outline management, section selector, Draft / Rewrite / Undo controls, inline editor, word count, citation audit, and single-section export.
+- **Chat:** Conversational research interface with retrieval mode toggle (Vector/Tree Search), source citations, persistent history, and clear history.
+- **Wiki:** Auto-generated concept/entity graph derived from ingested sources.
+- **Bibliography:** DOI add/remove and APA display.
+- **Scanner:** Rules, allowlist, reports, quarantine release, and bulk clear controls.
+- **Export:** Paper/export formatting, full or section export, version creation/download/delete, and diff view.
+- **Settings:** Runtime provider and embedding configuration, with secret keys shown only as set/unset.
 
 ---
 
 ## Paper Outline
 
-The assistant includes a pre-configured 37-section outline (customisable via the Streamlit sidebar or `core/paper_structure.py`):
+The assistant includes a pre-configured 37-section outline (customisable via the web UI Writing view or `core/paper_structure.py`):
 
 | Chapter | Title | Target Words |
 |---------|-------|-------------|
@@ -392,7 +383,7 @@ The assistant includes a pre-configured 37-section outline (customisable via the
 | Ch 8 | Conclusion | 1,500 |
 | | References + Appendices | — |
 
-The outline can be customised via the **Write > Paper Sections** expander in the Streamlit sidebar. Changes are persisted to `data/settings.json`.
+The outline can be customised via the Writing view's outline editor. Changes are persisted to `data/settings.json`.
 
 ---
 
@@ -405,7 +396,7 @@ The outline can be customised via the **Write > Paper Sections** expander in the
 - **DOI validation** before CrossRef API calls
 - **Fail-closed LLM classifier** — blocks on parse/connection failures
 - **Startup validation** — checks directory writability, Ollama reachability, API key presence
-- **Upload size limit** — 20 MB per PDF to prevent resource exhaustion
+- **Upload size limit** — 200 MB per uploaded file to prevent resource exhaustion
 
 ---
 
@@ -478,6 +469,6 @@ python -m pytest tests/ -v
 
 5. **Add DOIs early.** Use `/ref-add` to build your bibliography — the assistant will use proper APA citations with DOIs in all generated text.
 
-6. **Customise the outline.** Use the Write > Paper Sections expander in the Streamlit sidebar to add, remove, or reorder sections.
+6. **Customise the outline.** Use the Writing view's outline editor to add, remove, or reorder sections.
 
 7. **Use Undo after Draft/Rewrite.** If a Draft or Rewrite produces poor results, click Undo to restore the previous version instantly.

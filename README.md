@@ -360,7 +360,7 @@ python -m pytest tests/ -v
 - Token count estimation with automatic truncation
 - DOI format validation before CrossRef API calls
 - Fail-closed LLM classifier — blocks on parse/connection failures
-- Upload size limit — 20 MB per PDF
+- Upload size limit — 200 MB per uploaded file
 
 ---
 

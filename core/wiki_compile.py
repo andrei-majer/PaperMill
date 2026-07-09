@@ -1,7 +1,7 @@
 """Compiled-wiki builder: Pass 1 (extraction), canonicalization, Pass 2 (aggregation).
 
 Trust boundary: page BODIES are LLM-generated from source PDFs and are rendered
-unscanned in the Streamlit UI and /wiki show. Only the snippet chunks fed to
+unscanned in the SPA Wiki view and CLI /wiki show. Only the snippet chunks fed to
 retrieval pass the fail-closed _safety_scan in wiki_retrieval. Do NOT add
 render-time scanning here — document the boundary instead.
 """
@@ -348,7 +348,7 @@ def compile_all(force_extract: bool = False) -> dict:
     """Full corpus compile: run Pass 1 for every ingested source that lacks a
     current extraction, then aggregate (Pass 2).
 
-    This is what the Streamlit "Compile / Refresh Wiki" button and the CLI
+    This is what the SPA Wiki refresh action and the CLI
     `wiki compile --full` call. build_wiki() alone only aggregates existing
     extractions, so a fresh corpus (or auto-compile disabled) would yield no
     pages without this orchestrator.

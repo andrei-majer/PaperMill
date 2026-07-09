@@ -112,7 +112,7 @@ Files that fail content scanning are quarantined and reported.
 - Stores: filename, added date, reason per hash
 - FileLock-protected read/write
 - Allowlisted files skip all scanning but still get ingested normally
-- Add/remove via CLI (`/allowlist-add`, `/allowlist-remove`) or Streamlit UI
+- Add/remove via CLI (`/allowlist-add`, `/allowlist-remove`) or the web UI Scanner view
 
 ---
 
@@ -168,7 +168,7 @@ Re-scans chunks at retrieval time before they reach the LLM.
 
 ### Filename Sanitization
 
-Applied to all uploaded files (`interfaces/streamlit_app.py`):
+Applied to all uploaded files (`interfaces/api/safety.py` and `interfaces/api/routers/sources.py`):
 
 | Check | Defense |
 |---|---|
@@ -182,8 +182,8 @@ Applied to all uploaded files (`interfaces/streamlit_app.py`):
 
 | Type | Limit | Accepted Formats |
 |---|---|---|
-| PDF | 20 MB per file | `.pdf` |
-| Image | Streamlit default | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp` |
+| PDF | 200 MB per file | `.pdf` |
+| Image | 200 MB per file | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`, `.tif`, `.tiff` |
 
 ### Duplicate Detection
 
@@ -272,7 +272,7 @@ Detects hidden text in images by comparing OCR extraction length to caption leng
 | Aspect | Implementation |
 |---|---|
 | Storage | `data/settings.json` (plaintext) with environment variable fallback — **never commit this file** (it is `.gitignore`d) |
-| UI masking | All key inputs use `type="password"` in Streamlit |
+| UI masking | Secret key inputs are write-only in the web UI and display only set/unset state |
 | Keys managed | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `EMBEDDING_API_KEY` |
 | Startup check | Warning logged if provider is selected but key is missing |
 
