@@ -20,8 +20,13 @@
 
 # Hash-pinned installs (supply-chain protection): requirements.lock.txt is the
 # pip-compile output of this file (torch/torchvision excluded — they come from
-# the CUDA index). With torch already installed, prefer:
-#     pip install --require-hashes -r requirements.lock.txt
+# the CUDA index). With torch already installed:
+#     pip install --require-hashes --no-deps -r requirements.lock.txt
+#
+# --no-deps is REQUIRED, not optional. Without it pip resolves
+# sentence-transformers' own torch>=1.11.0, which --require-hashes then rejects
+# as unpinned -- and on the way there the resolver reaches for a CPU torch wheel
+# from PyPI, which would replace the CUDA build. Verified 2026-08-25.
 # Regenerate after editing this file:
 #     pip-compile --generate-hashes --strip-extras --unsafe-package torch --unsafe-package torchvision -o requirements.lock.txt requirements.txt
 
