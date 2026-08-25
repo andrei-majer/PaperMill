@@ -43,6 +43,8 @@ data/scanner_allowlist.json
 
 # Project notes
 TODO.md
+# Agent orientation notes — same category as CLAUDE.md/MEMORY.md below
+SESSION_STATE.md
 
 # DevRAG (local development tool, not for distribution)
 devrag_mcp.py
