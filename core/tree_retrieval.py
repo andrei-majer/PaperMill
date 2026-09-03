@@ -11,11 +11,17 @@ import re
 import pdfplumber
 
 import config
-from core.generation import _generate, _get_model
+from core.generation import _generate, _get_model, output_budget
 from core.tree_index import load_tree_index, list_tree_indexed_sources, get_document_summary
 from core.scanner import scan_text
 
 logger = logging.getLogger(__name__)
+
+# Output budget for the section-selection call. Selection is a relevance judgment
+# (same family as subdivision, which hallucinated with thinking off), so thinking stays
+# on and the budget must hold the reasoning trace: 2048 came back empty on
+# deepseek-v4-flash. Clamped to the live context via generation.output_budget.
+_TREE_SELECTION_MAX_TOKENS = 8192
 
 # Heuristic, not exact intent detection: matched queries prefer the cached
 # map-reduce document summary (core.tree_index.summarize_document) over the
@@ -165,7 +171,8 @@ def tree_search(
 
     system = "You are a research assistant. Follow instructions precisely and return only valid JSON."
     messages = [{"role": "user", "content": prompt}]
-    response_text, _stats = _generate(_get_model("draft"), system, messages, max_tokens=2048)
+    response_text, _stats = _generate(_get_model("draft"), system, messages,
+                                      max_tokens=output_budget(_TREE_SELECTION_MAX_TOKENS))
 
     # Parse the LLM's selection
     selections = _parse_selections(response_text)

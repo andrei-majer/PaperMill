@@ -84,6 +84,16 @@ def _extract_page_texts(pdf_path: Path) -> list[dict]:
     return pages
 
 
+def page_block(page: dict, max_chars: int | None = None) -> str:
+    """One page as the LLM sees it: a `--- Page N ---` marker, then the text.
+
+    Every prompt that asks the model for page numbers back (tree structure, wiki
+    extraction) relies on this exact marker, so it lives in one place.
+    """
+    text = page["text"] if max_chars is None else page["text"][:max_chars]
+    return f"--- Page {page['page_num']} ---\n{text}"
+
+
 def _call_llm(prompt: str, disable_thinking: bool = True) -> str:
     """Send a prompt to the configured LLM and return the response text.
 
@@ -139,10 +149,7 @@ def _detect_toc(pages: list[dict]) -> dict | None:
     from core.prompts import TREE_TOC_DETECTION_PROMPT
 
     scan_pages = pages[:_TOC_SCAN_PAGES]
-    pages_text = "\n\n".join(
-        f"--- Page {p['page_num']} ---\n{p['text'][:2000]}"
-        for p in scan_pages
-    )
+    pages_text = "\n\n".join(page_block(p, 2000) for p in scan_pages)
 
     prompt = TREE_TOC_DETECTION_PROMPT.format(pages_text=pages_text)
     response = _call_llm(prompt)
@@ -162,10 +169,7 @@ def _generate_structure(pages: list[dict]) -> list[dict]:
     from core.prompts import TREE_STRUCTURE_GENERATION_PROMPT
 
     # Summarize pages for the LLM (truncate long pages to keep within context)
-    pages_text = "\n\n".join(
-        f"--- Page {p['page_num']} ---\n{p['text'][:1000]}"
-        for p in pages
-    )
+    pages_text = "\n\n".join(page_block(p, 1000) for p in pages)
 
     prompt = TREE_STRUCTURE_GENERATION_PROMPT.format(
         total_pages=len(pages),
@@ -198,10 +202,7 @@ def _subdivide_section(section: dict, pages: list[dict]) -> list[dict]:
 
     # Get page texts for this section
     section_pages = [p for p in pages if start <= p["page_num"] <= end]
-    pages_text = "\n\n".join(
-        f"--- Page {p['page_num']} ---\n{p['text'][:1000]}"
-        for p in section_pages
-    )
+    pages_text = "\n\n".join(page_block(p, 1000) for p in section_pages)
 
     prompt = TREE_SECTION_SUBDIVISION_PROMPT.format(
         section_title=section["title"],

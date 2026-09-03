@@ -12,15 +12,12 @@ import os
 import threading
 from pathlib import Path
 
-import pdfplumber
-
 import config
-from core.generation import _generate, _get_model
+from core.generation import _generate, _get_model, _context_limit_tokens, output_budget
 from core import prompts
 from core import wiki_manifest as wm
 from core.scanner import load_rules_version
-from core.tree_retrieval import _extract_pages_text
-from core.tree_index import load_tree_index
+from core.tree_index import _extract_page_texts, page_block
 
 logger = logging.getLogger(__name__)
 
@@ -44,69 +41,194 @@ def load_extraction(pdf_name: str) -> dict | None:
 
 
 def _parse_json(text: str) -> dict | None:
+    """Parse an LLM JSON reply; None unless it is a JSON *object* (every caller .get()s)."""
     t = text.strip()
     if t.startswith("```"):
         t = "\n".join(l for l in t.split("\n") if not l.strip().startswith("```"))
     try:
-        return json.loads(t)
+        data = json.loads(t)
     except json.JSONDecodeError as e:
         logger.warning("Wiki JSON parse failure: %s", e)
         return None
+    if not isinstance(data, dict):
+        logger.warning("Wiki JSON reply is a %s, expected an object", type(data).__name__)
+        return None
+    return data
 
 
-def _pdf_page_count(pdf_name: str) -> int:
-    """Return the page count of a PDF in PDF_DIR, or 0 if it can't be read."""
-    path = config.PDF_DIR / pdf_name
-    if not path.exists():
-        return 0
-    try:
-        with pdfplumber.open(str(path)) as pdf:
-            return len(pdf.pages)
-    except Exception as e:
-        logger.warning("Could not read page count for %s: %s", pdf_name, e)
-        return 0
+# Output reserve for one extraction call (JSON of concepts/entities/snippets).
+_WIKI_EXTRACT_MAX_TOKENS = 4096
+# Output budget for one concept/entity page. Thinking stays ON for page writing
+# (synthesis, like the tree reduce step), so this must also cover the model's
+# reasoning trace: at 2048, deepseek-v4-pro returned empty page bodies
+# (finish_reason=length). Clamped to the live context via generation.output_budget.
+_WIKI_PAGE_MAX_TOKENS = 8192
+# Rough allowance for WIKI_EXTRACTION_PROMPT's fixed text + system message.
+_WIKI_EXTRACT_OVERHEAD_TOKENS = 500
+# How many compiles may retry a chunk that keeps failing to parse before the
+# document is cached without it (otherwise it would be re-sent forever).
+_WIKI_EXTRACT_MAX_ATTEMPTS = 2
 
 
-def _load_doc_text(pdf_name: str) -> str:
-    """Build the extraction input from page text.
+def _extraction_budget_chars() -> int:
+    """Rough char budget for one extraction call's document text.
 
-    Prefer the tree index's page count; without a tree index, fall back to the
-    full PDF page count so extraction reads the whole document (not just page 1).
-    _generate truncates to MAX_CONTEXT_TOKENS, so very long docs stay bounded.
+    Mirrors generation._generate's own ~4-chars/token heuristic, minus headroom
+    for the output tokens and the prompt template/system message overhead, so a
+    chunk built to this budget shouldn't need generation.py's own truncation
+    guard to kick in (that guard is still the last-resort safety net if it does —
+    e.g. one page alone exceeds it).
     """
-    tree = load_tree_index(pdf_name)
-    total = tree.get("total_pages") if tree else None
-    if not total:
-        total = _pdf_page_count(pdf_name)
-    if not total:
-        return ""
-    return _extract_pages_text(pdf_name, 1, total)
+    limit = _context_limit_tokens()
+    usable_tokens = limit - _WIKI_EXTRACT_MAX_TOKENS - _WIKI_EXTRACT_OVERHEAD_TOKENS
+    if usable_tokens < 500:
+        # No floor that hides this: a chunk bigger than the real headroom would be
+        # tail-truncated by _generate, and the JSON instructions sit at the tail.
+        logger.warning(
+            "Context limit %d tokens leaves only %d for document text after the %d-token "
+            "extraction output reserve — wiki extraction will be very fragmented; raise "
+            "lmstudio_context_tokens / the server's context size.",
+            limit, usable_tokens, _WIKI_EXTRACT_MAX_TOKENS,
+        )
+        usable_tokens = max(usable_tokens, 250)
+    return usable_tokens * 4
+
+
+def _load_doc_text_chunks(pdf_name: str) -> list[tuple[int, int, str]]:
+    """Split a document into page-range chunks, each sized to fit one extraction
+    call's context budget. A document that fits in one chunk (the common case)
+    returns a single-element list — one extraction call, as before this existed.
+
+    Reads per-page text once and groups pages by running character count, so a
+    document too large for MAX_CONTEXT_TOKENS (or a smaller local server's
+    LMSTUDIO_CONTEXT_TOKENS) doesn't get silently truncated by generation.py —
+    extraction runs per chunk instead, and results are merged in extract_doc.
+    Returns [] (never raises) for a missing or unreadable PDF so one bad source
+    can't abort a corpus-wide compile.
+    """
+    pdf_path = config.PDF_DIR / pdf_name
+    if not pdf_path.exists():
+        logger.warning("PDF missing for %s; skipping extraction", pdf_name)
+        return []
+    try:
+        pages = _extract_page_texts(pdf_path)
+    except Exception as e:
+        logger.warning("Could not read %s: %s", pdf_name, e)
+        return []
+    if not pages or not any((p.get("text") or "").strip() for p in pages):
+        # Scanned PDF with no text layer: a markers-only prompt would invite the model
+        # to invent concepts from the filename.
+        return []
+
+    budget = _extraction_budget_chars()
+    # WIKI_EXTRACTION_PROMPT promises page markers and asks for physical page numbers
+    # back, so chunk 2+ must carry them or the model numbers pages relative to the chunk.
+    blocks = [page_block(p) for p in pages]
+    chunks: list[tuple[int, int, str]] = []
+    start_idx = 0
+    running_len = 0
+    for i, block in enumerate(blocks):
+        if i > start_idx and running_len + len(block) > budget:
+            group = pages[start_idx:i]
+            chunks.append((group[0]["page_num"], group[-1]["page_num"],
+                            "\n\n".join(blocks[start_idx:i])))
+            start_idx = i
+            running_len = 0
+        running_len += len(block) + 2
+    group = pages[start_idx:]
+    if group:
+        chunks.append((group[0]["page_num"], group[-1]["page_num"],
+                        "\n\n".join(blocks[start_idx:])))
+    return chunks
 
 
 def extract_doc(pdf_name: str) -> dict | None:
-    """Pass 1: extract structured knowledge for one document. Caches to disk."""
-    doc_text = _load_doc_text(pdf_name)
-    if not doc_text.strip():
+    """Pass 1: extract structured knowledge for one document. Caches to disk.
+
+    Runs one extraction call per page-range chunk from _load_doc_text_chunks
+    (usually just one) and merges the results. disable_thinking=True: this is
+    verbatim-snippet extraction, not synthesis — same category as tree building's
+    TOC detection/structure generation, which showed no quality issue with
+    thinking off (unlike tree subdivision, which did — see core/tree_index.py).
+    """
+    chunks = _load_doc_text_chunks(pdf_name)
+    if not chunks:
         logger.warning("No text for %s; skipping extraction", pdf_name)
         return None
 
-    prompt = prompts.WIKI_EXTRACTION_PROMPT.format(pdf_name=pdf_name, pages_text=doc_text)
-    system = "You build structured knowledge bases. Return only valid JSON."
-    text, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE), system,
-                        [{"role": "user", "content": prompt}], max_tokens=4096)
+    # A previous run may have cached a partial result (some chunks failed to parse).
+    # Then only the failed ranges are re-sent, and their output is merged into the
+    # cached lists — not the whole document again.
+    rules_version = load_rules_version()
+    prior = load_extraction(pdf_name)
+    retry_only: set[tuple[int, int]] | None = None
+    attempts = 0
+    if prior and prior.get("rules_version") == rules_version and prior.get("incomplete_ranges"):
+        retry_only = {tuple(r) for r in prior["incomplete_ranges"]}
+        attempts = int(prior.get("incomplete_attempts", 0))
 
-    data = _parse_json(text)
-    if not data:
+    system = "You build structured knowledge bases. Return only valid JSON."
+    concepts: list[dict] = list(prior.get("concepts") or []) if retry_only else []
+    entities: list[dict] = list(prior.get("entities") or []) if retry_only else []
+    contradictions: list[dict] = list(prior.get("contradiction_candidates") or []) if retry_only else []
+    summaries: list[str] = [prior["summary"]] if retry_only and prior.get("summary") else []
+    failed_ranges: list[list[int]] = []
+    parsed_any = bool(retry_only)
+    multi_chunk = len(chunks) > 1
+
+    def _items(data: dict, key: str) -> list[dict]:
+        # The model may return null or a non-list for any field in otherwise-valid JSON.
+        items = data.get(key) or []
+        return [it for it in items if isinstance(it, dict) and it.get("snippet")]
+
+    for start_page, end_page, text in chunks:
+        if retry_only is not None and (start_page, end_page) not in retry_only:
+            continue
+        prompt = prompts.WIKI_EXTRACTION_PROMPT.format(pdf_name=pdf_name, pages_text=text)
+        resp, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE), system,
+                             [{"role": "user", "content": prompt}], max_tokens=_WIKI_EXTRACT_MAX_TOKENS,
+                             disable_thinking=True)
+        data = _parse_json(resp)
+        if data is None:
+            logger.warning("Failed to parse extraction for %s pages %d-%d — chunk skipped",
+                            pdf_name, start_page, end_page)
+            failed_ranges.append([start_page, end_page])
+            continue
+        parsed_any = True
+        concepts.extend(_items(data, "concepts"))
+        entities.extend(_items(data, "entities"))
+        contradictions.extend(_items(data, "contradiction_candidates"))
+        s = data.get("summary")
+        s = s.strip() if isinstance(s, str) else ""
+        if s:
+            # Range label on its own line so a summary opening with a markdown
+            # heading/list marker still renders (it must stay at column 0).
+            summaries.append(f"(pp. {start_page}-{end_page})\n\n{s}" if multi_chunk else s)
+
+    if not parsed_any:
+        # Nothing usable at all — don't cache, so the next compile tries again.
         return None
 
     result = {
         "pdf_name": pdf_name,
-        "rules_version": load_rules_version(),
-        "concepts": [c for c in data.get("concepts", []) if c.get("snippet")],
-        "entities": [e for e in data.get("entities", []) if e.get("snippet")],
-        "summary": data.get("summary", ""),
-        "contradiction_candidates": [c for c in data.get("contradiction_candidates", []) if c.get("snippet")],
+        "rules_version": rules_version,
+        "concepts": concepts,
+        "entities": entities,
+        # A valid-but-empty extraction (cover sheet, references-only PDF) IS cached:
+        # re-spending the call on every compile would never yield more.
+        "summary": "\n\n".join(summaries),
+        "contradiction_candidates": contradictions,
     }
+    if failed_ranges:
+        attempts += 1
+        if attempts >= _WIKI_EXTRACT_MAX_ATTEMPTS:
+            logger.warning("Giving up on pages %s of %s after %d attempts — cached without them",
+                           failed_ranges, pdf_name, attempts)
+        else:
+            # Cache what we got so the wiki can use it now, but mark the gap so the
+            # next compile re-sends just these ranges (see retry_only above).
+            result["incomplete_ranges"] = failed_ranges
+            result["incomplete_attempts"] = attempts
 
     path = _extraction_path(pdf_name)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -127,9 +249,14 @@ def _canonicalize_one(manifest: dict, kind: str, name: str, raw_slug: str) -> st
         listing = "\n".join(f"- {slug}: {e['canonical_name']}" for slug, e in registry.items())
         prompt = prompts.WIKI_CANONICALIZE_PROMPT.format(
             kind=kind.rstrip("s"), candidate=name, existing=listing)
+        # Pure classification ("is this name already in the list?"). With thinking on, a
+        # reasoning model spent all 128 tokens in reasoning_content and returned "" — every
+        # near-duplicate then registered as NEW and fell under WIKI_MIN_SOURCES (seen live:
+        # 32 of 34 concepts skipped).
         text, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
                             "You deduplicate names. Return only valid JSON.",
-                            [{"role": "user", "content": prompt}], max_tokens=128)
+                            [{"role": "user", "content": prompt}], max_tokens=128,
+                            disable_thinking=True)
         parsed = _parse_json(text) or {}
         match = parsed.get("match", "NEW")
         if match != "NEW" and match in registry:
@@ -244,7 +371,7 @@ def build_wiki(only_slugs: set[str] | None = None) -> dict:
                 body, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
                                     "You write knowledge-base pages. Use only provided claims.",
                                     [{"role": "user", "content": page_prompts[kind].format(**fmt)}],
-                                    max_tokens=2048)
+                                    max_tokens=output_budget(_WIKI_PAGE_MAX_TOKENS))
                 _write_page(page_dirs[kind] / f"{slug}.md", name, body, _provenance(items))
                 manifest["pages"][f"{kind}/{slug}"] = {
                     "title": name, "kind": kind,
@@ -290,10 +417,11 @@ def _build_contradictions(items_by_slug: dict, manifest: dict) -> None:
         f"- concept {s}: A=({a['_pdf']}) \"{a.get('stance','')}\" vs B=({b['_pdf']}) \"{b.get('stance','')}\""
         for s, a, b in pairs[:_SOURCE_CAP]
     )
+    # Yes/no classification per pair plus a one-line summary — extraction-class, thinking off.
     text, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
                         "You detect genuine contradictions. Return only valid JSON.",
                         [{"role": "user", "content": prompts.WIKI_CONTRADICTION_PROMPT.format(pairs=listing)}],
-                        max_tokens=1024)
+                        max_tokens=1024, disable_thinking=True)
     parsed = _parse_json(text) or {}
     lines = ["# Contradictions", ""]
     for c in parsed.get("conflicts", []):
@@ -339,9 +467,11 @@ def purge_doc(pdf_name: str) -> set[str]:
 
 
 def _needs_extraction(pdf_name: str) -> bool:
-    """True if a source has no extraction or one built under an older rules version."""
+    """True if a source has no extraction, one built under an older rules version,
+    or a partial one (some page-range chunks failed to parse last time)."""
     ex = load_extraction(pdf_name)
-    return ex is None or ex.get("rules_version") != load_rules_version()
+    return (ex is None or ex.get("rules_version") != load_rules_version()
+            or bool(ex.get("incomplete_ranges")))
 
 
 def compile_all(force_extract: bool = False) -> dict:

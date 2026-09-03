@@ -55,9 +55,13 @@ def wiki_search(query: str, source_filter: str | None = None) -> list[dict]:
     listing = "\n".join(f"- {key}: {meta.get('title', '')}" for key, meta in pages.items())
     prompt = (f"Query: {query}\n\nWiki pages:\n{listing}\n\n"
               'Return ONLY JSON {"slugs": ["kind/slug", ...]} listing the most relevant pages (max 4).')
+    # Pick-from-a-list classification, 256-token budget: with thinking on, a reasoning
+    # model (deepseek-v4-flash) spent the whole budget reasoning and returned "" —
+    # wiki mode then answered "no reference material" for pages that existed.
     text, _ = _generate(_get_model("draft"),
                         "You select relevant wiki pages. Return only valid JSON.",
-                        [{"role": "user", "content": prompt}], max_tokens=256)
+                        [{"role": "user", "content": prompt}], max_tokens=256,
+                        disable_thinking=True)
     try:
         t = text.strip()
         if t.startswith("```"):

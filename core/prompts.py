@@ -1,10 +1,14 @@
 """Prompt templates for the RAG writing assistant."""
 
+import re
+
 import config
 
-SYSTEM_PROMPT = f"""\
+# {paper_title} is filled in by get_prompt() at call time, not at import — an f-string here
+# would freeze the title the server started with and ignore later Settings changes.
+SYSTEM_PROMPT = """\
 You are an expert Academic Research Assistant helping author a master's-level paper titled \
-"{config.PAPER_TITLE}". \
+"{paper_title}". \
 Your primary goal is to synthesize information from the provided context into rigorous, \
 peer-review-quality output.
 
@@ -93,20 +97,29 @@ APA citations where a matching bibliography entry exists. Preserve valid citatio
 new ones where appropriate.
 """
 
-CHAT_SYSTEM_PROMPT = f"""\
-You are an expert Academic Research Assistant helping with a paper titled \
-"{config.PAPER_TITLE}". \
-Answer questions using ONLY the provided reference material.
+CHAT_SYSTEM_PROMPT = """\
+You are an expert Academic Research Assistant helping the user write a paper titled \
+"{paper_title}". The excerpts you receive come from the user's SOURCE documents (the \
+literature they are reading), not from that paper — when the user says "the document" or \
+"the paper" in a question, they mean the source document(s) in the excerpts.
 
-Write answers as clean, flowing prose. Do NOT include any citations, source references, \
-filenames, or page numbers in the text. Write naturally as an expert explaining the topic.
-If information is not in the provided material, say so. Do NOT make things up.
+Answer using ONLY the excerpts provided. Use the excerpts that are relevant to the question \
+and ignore the rest. If excerpts from different documents disagree, say so and give both \
+positions. Keep what the material states separate from your own inference, and mark any \
+inference as such. If the material does not cover the question, say what is missing — do \
+NOT fill the gap from outside knowledge.
+
+Write clean, flowing prose in the language of the question. Do NOT include citations, \
+excerpt numbers, document labels, section names, filenames, or page numbers in the text. \
+Use a short list or headings only when the question has several distinct parts.
 """
 
 CHAT_CONTEXT_TEMPLATE = """\
-The user is asking a question related to the paper. Use the reference chunks below to inform your answer.
+The user is asking a question related to the paper. Each excerpt below is labelled with the \
+document it comes from (Document A, B, ...) and its section, so you can tell which excerpts \
+share a source. Use those labels to reason; do not repeat them in your answer.
 
-**Reference Material:**
+**Excerpts:**
 {context}
 
 **User Question:** {question}
@@ -369,13 +382,42 @@ PROMPT_LABELS: dict[str, str] = {
 }
 
 
-def get_prompt(name: str) -> str:
-    """Return the prompt for *name*, using a user override from settings if available."""
+def get_prompt(name: str, **fields) -> str:
+    """Return the prompt for *name*, using a user override from settings if available.
+
+    ``{paper_title}`` comes from the live config on every call, so a title changed in
+    Settings takes effect without a restart.
+
+    Templates with fields (``{context}``, ``{question}``, ...) are filled here: pass them
+    as keyword arguments and everything, title included, is substituted in one
+    ``format_map`` pass — a title containing braces is safe because format never
+    re-parses substituted values. With no fields the text is returned verbatim except
+    for the title (system prompts, which may legitimately contain literal braces).
+    """
     settings = config._load_settings()
     custom = settings.get("prompts", {}).get(name)
-    if custom is not None:
-        return custom
-    return _PROMPT_DEFAULTS.get(name, "")
+    text = custom if custom is not None else _PROMPT_DEFAULTS.get(name, "")
+    title = str(config.PAPER_TITLE or "")
+    if fields:
+        fields.setdefault("paper_title", title)
+        return text.format_map(fields)
+    return text.replace("{paper_title}", title)
+
+
+# Internal section_hint prefixes that are not human section headings.
+_INTERNAL_HINT = re.compile(r"^(wiki|image):")
+# tree_search appends " (pp. N-M)" to multi-page section titles; pages are withheld in chat.
+_PAGE_SUFFIX = re.compile(r"\s*\(pp\.\s*\d+(?:\s*-\s*\d+)?\)\s*$")
+
+
+def _doc_label(index: int) -> str:
+    """0 -> A, 25 -> Z, 26 -> AA ... (spreadsheet-style, never runs off the alphabet)."""
+    label = ""
+    index += 1
+    while index:
+        index, rem = divmod(index - 1, 26)
+        label = chr(ord("A") + rem) + label
+    return label
 
 
 def get_default_prompt(name: str) -> str:
@@ -386,16 +428,27 @@ def get_default_prompt(name: str) -> str:
 def format_chunks_as_context(chunks: list[dict], for_chat: bool = False) -> str:
     """Format retrieved chunks into a context string for prompts.
 
-    When for_chat=True, source metadata is stripped so the model cannot inline citations.
+    When for_chat=True, filenames and page numbers are withheld so the model cannot inline
+    citations, but each excerpt still carries a per-request document letter (A, B, ...) and
+    its section heading — without those the model cannot tell that two excerpts come from
+    different documents, so it cannot notice when they disagree.
     """
-    import re
     parts = []
+    doc_letters: dict[str, str] = {}
     for i, c in enumerate(chunks, 1):
         text = c.get("text", "").replace("```", "~~~")
         if for_chat:
             # Strip any [Source: ...] references from chunk text
             text = re.sub(r'\[Source:\s*[^\]]*\]', '', text)
-            parts.append(f"```text\n{text}\n```")
+            source = c.get("source_pdf", "unknown")
+            letter = doc_letters.setdefault(source, _doc_label(len(doc_letters)))
+            header = f"Excerpt {i} — Document {letter}"
+            heading = _PAGE_SUFFIX.sub("", c.get("section_hint", "") or "")
+            # wiki-mode chunks carry "wiki:<page key>" and image chunks "image:<stem>"
+            # — internal keys, not headings; the model would echo them as pseudo-citations.
+            if heading and not _INTERNAL_HINT.match(heading):
+                header += f', section "{heading}"'
+            parts.append(f"{header}\n```text\n{text}\n```")
         else:
             source = c.get("source_pdf", "unknown")
             pages = f"pp. {c.get('page_start', '?')}-{c.get('page_end', '?')}"

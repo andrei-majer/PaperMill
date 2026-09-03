@@ -96,7 +96,8 @@ def _build_draft_iter(section_id: str, instructions: str):
     from core.bibliography import format_refs_for_prompt
     title = get_section_title(section_id)
     chunks = _retrieve_for(title)
-    prompt = get_prompt("section_draft_template").format(
+    prompt = get_prompt(
+        "section_draft_template",
         section_name=title, section_id=section_id,
         instructions=instructions or "Write a comprehensive, well-structured section.",
         context=format_chunks_as_context(chunks) if chunks else "No reference material available.",
@@ -135,7 +136,8 @@ def _build_rewrite_iter(section_id: str, instructions: str):
     from core.bibliography import format_refs_for_prompt
     sec = load_section(section_id)
     title = get_section_title(section_id)
-    prompt = get_prompt("rewrite_template").format(
+    prompt = get_prompt(
+        "rewrite_template",
         section_name=title, section_id=section_id,
         instructions=instructions or "Improve clarity, flow, and academic rigour.",
         current_text=sec["text"],

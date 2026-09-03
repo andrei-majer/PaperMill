@@ -62,6 +62,17 @@ class GenerationStats:
 
 # ── Provider dispatch ─────────────────────────────────────────────────────
 
+def output_budget(preferred: int, minimum: int = 2048) -> int:
+    """Clamp a call's max_tokens to the live context size.
+
+    Thinking-on calls want a big output budget (the reasoning trace counts against
+    it), but _generate's guard subtracts max_tokens from the context before fitting
+    the prompt — on a small local server an 8192 reserve would leave no room for the
+    prompt at all. Cap at a quarter of the context, never below `minimum`.
+    """
+    return max(minimum, min(preferred, _context_limit_tokens() // 4))
+
+
 def _context_limit_tokens() -> int:
     """Effective context budget for the current provider.
 
@@ -79,10 +90,10 @@ def _generate(
 ) -> tuple[str, GenerationStats]:
     """Generate text using the configured LLM provider. Returns (text, stats).
 
-    disable_thinking: skip a "thinking" model's <think> reasoning trace for tasks
-    that don't need it (structured JSON extraction, section-level summarization).
-    Currently only honored for provider=lmstudio (see _generate_openai_compat) —
-    it's a llama.cpp/vLLM chat-template extension, not a standard OpenAI field.
+    disable_thinking: skip a "thinking" model's reasoning trace for tasks that
+    don't need it (structured JSON extraction, section-level summarization).
+    Which endpoints honor it — and why the others don't — is decided in one place:
+    the `if disable_thinking:` branch of _generate_openai_compat.
     """
     # ── Fix 3: rough token guard ───────────────────────────────────────────
     # Estimate ~4 chars per token as a conservative heuristic.
@@ -117,6 +128,24 @@ def _generate(
                 remaining = 0
         messages = truncated
 
+    text, stats = _dispatch(model, system, messages, max_tokens, disable_thinking)
+
+    if not text.strip() and stats.completion_tokens >= max_tokens > 0:
+        # A thinking model can burn the entire output budget on its reasoning trace
+        # and return nothing. Callers (tree structure, wiki dedupe/pages) tend to
+        # fall back quietly on "", so name the cause here, for every provider.
+        logger.warning(
+            "%s/%s returned no content after using the whole max_tokens=%d budget — "
+            "likely a thinking model's reasoning trace. Pass disable_thinking=True "
+            "for this call or raise its max_tokens.",
+            stats.provider, model, max_tokens,
+        )
+    return text, stats
+
+
+def _dispatch(
+    model: str, system: str, messages: list[dict], max_tokens: int, disable_thinking: bool
+) -> tuple[str, GenerationStats]:
     provider = config.LLM_PROVIDER
     if provider == "ollama":
         return _generate_ollama(model, system, messages, max_tokens)
@@ -136,6 +165,7 @@ def _generate(
             api_key=config.OPENAI_API_KEY,
             base_url=config.OPENAI_BASE_URL or None,
             provider_name="openai",
+            disable_thinking=disable_thinking,
         )
     if provider == "openrouter":
         return _generate_openai_compat(
@@ -244,6 +274,11 @@ def _generate_ollama(model: str, system: str, messages: list[dict], max_tokens: 
     return text, stats
 
 
+def _is_deepseek(base_url: str | None) -> bool:
+    """True when the OpenAI-compatible endpoint is DeepSeek's own API."""
+    return bool(base_url) and "deepseek.com" in base_url.lower()
+
+
 def _generate_openai_compat(
     model: str,
     system: str,
@@ -267,12 +302,21 @@ def _generate_openai_compat(
     oai_messages.extend(messages)
 
     create_kwargs = dict(model=model, messages=oai_messages, max_tokens=max_tokens)
-    if disable_thinking and provider_name == "lmstudio":
-        # llama.cpp/vLLM chat-template extension for Qwen3-family "thinking" models.
-        # A plain "/no_think" instruction in the prompt does NOT work — the model
-        # reasons about the instruction instead of skipping reasoning (verified).
-        # Scoped to lmstudio: not a standard OpenAI field, unverified elsewhere.
-        create_kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    if disable_thinking:
+        # Neither flag is a standard OpenAI field, so each is scoped to the endpoint
+        # where it was verified; real api.openai.com rejects unknown arguments, and
+        # OpenRouter's `reasoning` control is unverified here (so: no mapping, no-op).
+        if provider_name == "lmstudio":
+            # llama.cpp/vLLM chat-template extension for Qwen3-family "thinking" models.
+            # A plain "/no_think" instruction in the prompt does NOT work — the model
+            # reasons about the instruction instead of skipping reasoning (verified).
+            create_kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+        elif _is_deepseek(base_url):
+            # DeepSeek's own API. Verified on deepseek-v4-flash: without this the model
+            # spent the whole max_tokens budget on reasoning_content and returned an
+            # EMPTY answer (finish_reason=length), which tree building silently turned
+            # into a one-node "Full Document" tree. chat_template_kwargs is ignored there.
+            create_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
 
     t0 = time.perf_counter()
     response = client.chat.completions.create(**create_kwargs)
@@ -329,10 +373,7 @@ def chat(
 
     context = format_chunks_as_context(chunks, for_chat=strip_citations) if chunks else "No reference material available."
 
-    user_content = get_prompt("chat_context_template").format(
-        context=context,
-        question=message,
-    )
+    user_content = get_prompt("chat_context_template", context=context, question=message)
 
     messages = []
     if history:
@@ -362,7 +403,8 @@ def draft_section(
     context = format_chunks_as_context(chunks) if chunks else "No reference material available."
 
     bib = format_refs_for_prompt() or "No bibliography entries yet."
-    prompt = get_prompt("section_draft_template").format(
+    prompt = get_prompt(
+        "section_draft_template",
         section_name=title,
         section_id=section_id,
         instructions=instructions or "Write a comprehensive, well-structured section.",
@@ -391,7 +433,8 @@ def rewrite_section(
     context = format_chunks_as_context(chunks) if chunks else "No additional reference material."
 
     bib = format_refs_for_prompt() or "No bibliography entries yet."
-    prompt = get_prompt("rewrite_template").format(
+    prompt = get_prompt(
+        "rewrite_template",
         section_name=title,
         section_id=section_id,
         instructions=instructions or "Improve clarity, flow, and academic rigour.",

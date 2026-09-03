@@ -1,7 +1,6 @@
 """Cold-start full-compile: compile_all must run Pass 1 for ingested sources
-that lack a current extraction, then aggregate. Also covers the no-tree-index
-full-PDF fallback in _load_doc_text. These paths are NOT exercised by the other
-wiki tests, which pre-seed extraction JSON."""
+that lack a current extraction, then aggregate. These paths are NOT exercised by
+the other wiki tests, which pre-seed extraction JSON."""
 
 import core.db as db_module
 from core import wiki_compile
@@ -47,26 +46,12 @@ def test_compile_all_skips_up_to_date_sources(monkeypatch):
     assert stats["docs_extracted"] == 1
 
 
-def test_load_doc_text_falls_back_to_full_pdf_without_tree(monkeypatch):
-    captured = {}
-    monkeypatch.setattr(wiki_compile, "load_tree_index", lambda n: None)
-    monkeypatch.setattr(wiki_compile, "_pdf_page_count", lambda n: 3)
-    monkeypatch.setattr(wiki_compile, "_extract_pages_text",
-                        lambda pdf, start, end: captured.update(args=(pdf, start, end)) or "text")
+def test_needs_extraction_retries_a_partial_extraction(monkeypatch):
+    # A chunk that failed to parse must not leave the doc "current" forever.
+    monkeypatch.setattr(wiki_compile, "load_rules_version", lambda: "1.0")
+    monkeypatch.setattr(wiki_compile, "load_extraction",
+                        lambda n: {"rules_version": "1.0", "incomplete_ranges": [[21, 40]]})
+    assert wiki_compile._needs_extraction("a.pdf") is True
 
-    wiki_compile._load_doc_text("a.pdf")
-
-    assert captured["args"] == ("a.pdf", 1, 3)  # whole PDF, not just page 1
-
-
-def test_load_doc_text_prefers_tree_page_count(monkeypatch):
-    captured = {}
-    monkeypatch.setattr(wiki_compile, "load_tree_index", lambda n: {"total_pages": 5})
-    monkeypatch.setattr(wiki_compile, "_pdf_page_count",
-                        lambda n: (_ for _ in ()).throw(AssertionError("should not be called")))
-    monkeypatch.setattr(wiki_compile, "_extract_pages_text",
-                        lambda pdf, start, end: captured.update(args=(pdf, start, end)) or "text")
-
-    wiki_compile._load_doc_text("a.pdf")
-
-    assert captured["args"] == ("a.pdf", 1, 5)
+    monkeypatch.setattr(wiki_compile, "load_extraction", lambda n: {"rules_version": "1.0"})
+    assert wiki_compile._needs_extraction("a.pdf") is False

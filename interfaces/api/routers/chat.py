@@ -29,7 +29,8 @@ def _build_chat_iter(question: str, mode: str):
     import config
     from core.generation import _get_model, _generate_stream, get_prompt, format_chunks_as_context
     chunks = _retrieve(question, mode)
-    user = get_prompt("chat_context_template").format(
+    user = get_prompt(
+        "chat_context_template",
         context=format_chunks_as_context(chunks, for_chat=True) if chunks else "No reference material available.",
         question=question,
     )

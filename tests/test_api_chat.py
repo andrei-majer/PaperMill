@@ -14,7 +14,7 @@ def test_chat_done_includes_inference_stats(monkeypatch):
     monkeypatch.setattr(chatmod, "_retrieve", lambda q, mode: [])
     monkeypatch.setattr(generation, "_get_model", lambda role: "gemma4:12b")
     monkeypatch.setattr(generation, "get_prompt",
-                        lambda k: "{context}{question}" if k == "chat_context_template" else "sys")
+                        lambda k, **f: "{context}{question}".format(**f) if k == "chat_context_template" else "sys")
     monkeypatch.setattr(generation, "format_chunks_as_context", lambda chunks, for_chat=False: "")
 
     def fake_stream(model, system, messages, max_tokens=4096, stats=None):
