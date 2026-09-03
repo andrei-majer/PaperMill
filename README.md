@@ -28,30 +28,63 @@ Every claim is **source-locked** to ingested references. Conflicting sources are
 
 ---
 
-## 🌲 Dual Retrieval: Vector Search + Tree Search
+## 🌲 Three Retrieval Modes: Vector, Tree & Wiki
 
-PaperMill offers two retrieval modes, toggled in the UI or CLI:
+They search three different things — raw chunks by similarity (**Vector**), one document's structure (**Tree**), or a cross-document concept index you build ahead of time (**Wiki**).
 
-| | Vector Search (default) | Tree Search |
-|---|---|---|
-| **How** | Embedding similarity via LanceDB | LLM reasons over hierarchical document structure |
-| **Speed** | Fast (local, no LLM calls) | Slower (LLM calls at index + query time) |
-| **Cost** | Free with local embeddings | API tokens per query |
-| **Best for** | Broad search across all sources | Precise questions on structured papers |
-| **Offline** | ✅ Works with Ollama | ⚠️ Quality depends on model strength |
+PaperMill offers three retrieval modes, toggled in the Chat UI or CLI:
+
+| | Vector Search (default) | Tree Search | Wiki Search |
+|---|---|---|---|
+| **Searches over** | Every ingested document, chunked | One document's structure (needs a tree index) | Concept/entity pages compiled across **all** documents |
+| **How** | Embedding similarity via LanceDB | LLM reasons over a hierarchical document structure, then reads whole sections | LLM picks relevant wiki pages, then pulls the source snippets each page cites |
+| **Setup** | None — works right after ingest | Build a tree index per document (one-time) | Compile the wiki first (reads every document) |
+| **Speed** | Fast (local, no LLM calls) | Slower (LLM calls at index + query time) | Slower (LLM call at query time; wiki compile is the upfront cost) |
+| **Cost** | Free with local embeddings | API tokens per query | API tokens per query, plus the one-time compile |
+| **Best for** | Quick fact lookup, broad search | Structural/whole-document questions on a single paper | Cross-document synthesis — "what do all my sources say about X" |
+| **Weak at** | "Summarize the whole document" — top-k chunks can't cover a long paper | Facts scattered across many places, not one section | Anything not already extracted into a wiki page |
+| **Offline** | ✅ Works with Ollama | ⚠️ Quality depends on model strength | ⚠️ Quality depends on model strength |
 
 **Vector Search** chunks your PDFs into ~800-token overlapping blocks and embeds them. At query time, your question is embedded and LanceDB finds the most similar chunks via cosine distance.
 
 **Tree Search** builds a hierarchical table of contents per document — sections, subsections, page ranges, and summaries. At query time, the LLM reasons over this structure to select the most relevant sections, then fetches their full page text directly. Adapted from [VectifyAI/PageIndex](https://github.com/VectifyAI/PageIndex) (MIT License).
 
-Both modes return results in the same format — the generation pipeline works identically regardless of which mode found the chunks.
+> **Whole-document summaries.** A tree-indexed source can have a summary built once (Sources → **Summarize**) via map-reduce: every leaf section is read and summarized exactly once, then combined — avoiding both the "8 scattered chunks" problem of Vector Search and the context-window limits of feeding a whole long document to one LLM call. Chat (Tree mode) uses the cached summary automatically for questions that read as whole-document requests (e.g. "summarize the whole document").
+
+**Wiki Search** answers from the **compiled wiki** — a set of concept/entity pages built by reading every ingested document and merging what they say about each topic (Sources → compile, or `/wiki compile`). At query time, the LLM picks up to 4 relevant pages, then Chat answers from the original source snippets those pages cite (never the wiki page's own prose). This is the only mode that reasons across multiple documents at once — Vector and Tree each work within a single chunk or a single document's structure.
+
+This is a different thing from just *browsing* the Wiki (sidebar) — that reads the compiled pages directly, like flipping through a mini-encyclopedia built from your sources. Wiki *mode in Chat* is for asking a specific question and getting a written answer grounded in that same compiled knowledge, instead of reading the page yourself.
+
+<details>
+<summary><b>Concrete analogy, and how to pick</b></summary>
+
+- **Vector** = searching a book with Ctrl+F on meaning instead of exact words — fast, but only shows you the best-matching snippets, not the whole picture.
+- **Tree** = handing someone the table of contents and asking them to go read the right chapter — much better for "what does this document say overall," because it can read entire sections, not just scattered lines.
+- **Wiki** = a set of pre-written Wikipedia-style pages your documents built together — great when you want "what do all my sources agree/disagree on about X," useless for anything not already on a page.
+
+A typical literature-review workflow: **Vector** for quick lookups while drafting a paragraph, **Tree** for "summarize/explain this specific source," **Wiki** once you've ingested several sources on the same topic and want to see where they agree or contradict each other — e.g. comparing how two different standards each define the same term.
+
+| | Vector / Tree | Wiki mode |
+|---|---|---|
+| **Scope** | One chunk, or one document, at a time | Already merged across every document that mentions the concept |
+| **Cross-document questions** | Can't do this well — each chunk/tree belongs to one PDF, nothing links a term across several sources | This is the whole point — the compile step already grouped everything about that concept into one page |
+| **Setup cost paid** | None (Vector) / per-document (Tree) | Once, upfront (compile reads every document) — paid back on every cross-document question afterward |
+
+**Worked example:** ingest two standards that both define, say, a "support period" requirement, and ask *"how do my sources define the support period?"* —
+- **Vector** grabs the top-k chunks that merely *sound* similar to the question — could be all from one document, missing the other entirely.
+- **Tree** can't even attempt this — it only reasons over one document's structure at a time.
+- **Wiki** already has a page for that concept (once compiled) reconciling what *both* documents say — Chat just reads that page's cited sources and answers from it.
+
+</details>
+
+All three modes return results in the same format — the generation pipeline works identically regardless of which mode found the chunks.
 
 ---
 
 ## ⚡ Core Features
 
 - **📄 PDF & Image Ingestion** — Heading-aware chunking (pdfplumber), Florence-2 caption + OCR, configurable embedding providers (Jina v3 local, Ollama, OpenAI), auto DOI extraction
-- **🌲 Dual Retrieval** — Vector search or Tree search, toggle in UI or CLI
+- **🌲 Three Retrieval Modes** — Vector, Tree, or Wiki search, toggle in UI or CLI; tree-indexed sources can also get a one-time whole-document summary that Chat uses automatically
 - **💬 RAG Chat** — Ask questions with source citations and persistent chat history
 - **✍️ Section Drafting & Rewriting** — Draft from scratch with RAG context, polish with a separate model, overwrite confirmation and one-step undo
 - **📚 Bibliography** — Auto-fetch metadata from CrossRef by DOI, APA formatting
@@ -82,10 +115,13 @@ Both modes return results in the same format — the generation pipeline works i
        │
        ├── Vector Search ──→ top-k similar chunks (cosine distance)
        │        OR
-       └── Tree Search ───→ LLM reasons over document structure index
+       ├── Tree Search ───→ LLM reasons over document structure index
+       │        (cached whole-document summary used automatically when relevant)
+       │        OR
+       └── Wiki Search ───→ LLM picks compiled concept/entity pages, resolves to source snippets
                 │
                 ▼
-  [Ollama / Claude / OpenAI / OpenRouter] ──→ source-locked generation
+  [Ollama / LM Studio / Claude / OpenAI / OpenRouter] ──→ source-locked generation
        │
        ▼
   [python-docx] ──→ formatted .docx with References chapter
@@ -218,10 +254,10 @@ Both include **overwrite confirmation** and **one-step undo**.
 
 Buildless Alpine.js SPA served by the FastAPI backend, with sidebar navigation across dashboard, sources, writing, chat, wiki, bibliography, scanner, export, and settings views:
 
-- **Sources:** Upload/manage PDFs and images, tree index controls, per-paper source scoping
-- **Chat:** Research chat with retrieval mode toggle (Vector/Tree), source citations, persistent history
+- **Sources:** Upload/manage PDFs and images, tree index controls, whole-document summary build, per-paper source scoping
+- **Chat:** Research chat with retrieval mode toggle (Vector/Tree/Wiki), source citations, persistent history
 - **Writing:** Draft/rewrite sections, word count progress, citation audit, outline editor, single section export
-- **Wiki:** Auto-generated concept/entity graph derived from ingested sources
+- **Wiki:** Auto-generated concept/entity graph derived from ingested sources — browse pages directly, or query them via Chat's Wiki mode
 
 ---
 
@@ -338,12 +374,13 @@ PaperMill/
 
 | Setting | Default | Description |
 |---|---|---|
-| `LLM_PROVIDER` | `ollama` | `ollama`, `lmstudio`, `claude`, `openai`, or `openrouter` |
+| `LLM_PROVIDER` | `ollama` | `ollama`, `lmstudio`, `claude`, `openai`, or `openrouter`. All provider settings below are also editable at runtime in **Settings → Language Models (LLM)** — the page shows only the fields for whichever provider is selected — and env vars are just the fallback when a setting hasn't been saved yet |
 | `OLLAMA_DRAFT_MODEL` | `llama3.1:latest` | Ollama model for drafting and chat |
 | `OLLAMA_POLISH_MODEL` | `gemma4:e4b` | Ollama model for rewriting |
-| `LMSTUDIO_URL` | `http://localhost:1234/v1` | LM Studio API endpoint |
-| `OPENAI_BASE_URL` | *(empty)* | Override OpenAI base URL — point at any OpenAI-compatible API (e.g. `https://api.deepseek.com/v1` for DeepSeek V4; same key/model vars, no code changes). Also editable at runtime in Settings → Providers & models, no restart needed |
-| `OPENAI_DRAFT_MODEL` | `gpt-5.4-mini` | OpenAI model for drafting (e.g. `deepseek-v4-flash`). Also editable in Settings |
+| `LMSTUDIO_URL` | `http://localhost:1234/v1` | Any OpenAI-compatible local server — LM Studio, llama-server, etc. |
+| `LMSTUDIO_CONTEXT_TOKENS` | `0` (unset) | The server's real context size (e.g. llama-server's `-c`). Unset falls back to `MAX_CONTEXT_TOKENS`, which is sized for cloud models and can silently overflow a smaller local context |
+| `OPENAI_BASE_URL` | *(empty)* | Override OpenAI base URL — point at any OpenAI-compatible API (e.g. `https://api.deepseek.com/v1` for DeepSeek V4; same key/model vars, no code changes) |
+| `OPENAI_DRAFT_MODEL` | `gpt-5.4-mini` | OpenAI model for drafting (e.g. `deepseek-v4-flash`) |
 | `OPENROUTER_DRAFT_MODEL` | `google/gemini-2.5-flash-preview` | OpenRouter model for drafting |
 | `EMBEDDING_PROVIDER` | `local` | `local`, `ollama`, or `openai` |
 | `SCANNER_LLM_ESCALATION` | `True` | Enable LLM classifier escalation |
