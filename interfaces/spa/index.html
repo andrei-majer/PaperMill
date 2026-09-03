@@ -160,12 +160,14 @@
             <td x-text="s.added ? new Date(s.added).toLocaleDateString() : '—'"></td>
             <td>
               <span x-show="s.type!=='image'" class="badge" :class="s.tree_indexed?'badge-success':''" x-text="s.tree_indexed?'indexed':'none'"></span>
+              <span x-show="s.type!=='image' && s.summary_cached" class="badge badge-success" title="Whole-document summary cached">summarized</span>
               <span x-show="s.type==='image'" class="cell-muted">—</span>
             </td>
             <td class="cell-actions">
               <div class="row-actions">
                 <button class="btn btn-sm btn-ghost" x-show="s.type!=='image' && !s.tree_indexed" @click="buildTree(s.name)">Build tree</button>
                 <button class="btn btn-sm btn-ghost" x-show="s.type!=='image' && s.tree_indexed" @click="delTree(s.name)">Drop tree</button>
+                <button class="btn btn-sm btn-ghost" x-show="s.type!=='image' && s.tree_indexed" @click="summarize(s.name)" :title="s.summary_cached ? 'Rebuild the whole-document summary' : 'Build a whole-document summary Chat can use directly'" x-text="s.summary_cached ? 'Re-summarize' : 'Summarize'"></button>
                 <button class="btn btn-sm btn-danger" @click="del(s.name)">Delete</button>
               </div>
             </td>
@@ -566,11 +568,13 @@
             <div class="setting-row">
               <div class="setting-info">
                 <label class="setting-label" x-text="label(key)"></label>
-                <span class="setting-desc" x-show="descriptions[key]" x-text="descriptions[key]"></span>
+                <span class="setting-desc" x-show="desc(key)" x-text="desc(key)"></span>
               </div>
               <div class="setting-control">
                 <template x-if="isProvider(key)">
-                  <select x-model="settings[key]"><template x-for="p in providerOptions(key)" :key="p"><option :value="p" x-text="p"></option></template></select>
+                  <!-- :selected is needed because x-model applies before the x-for options exist,
+                       which otherwise leaves the first option displayed regardless of the value. -->
+                  <select x-model="settings[key]"><template x-for="p in providerOptions(key)" :key="p"><option :value="p" :selected="p === settings[key]" x-text="optionLabel(key, p)"></option></template></select>
                 </template>
                 <template x-if="!isProvider(key) && isSecret(key)">
                   <input type="password" :placeholder="settings[key]==='set'?'•••• (set)':'unset'" x-model="secretEdits[key]" />

@@ -37,10 +37,19 @@ def _load_settings() -> dict:
 
 
 def save_settings(updates: dict) -> None:
-    """Merge *updates* into the persisted settings file and refresh in-memory values."""
+    """Merge *updates* into the persisted settings file and refresh in-memory values.
+
+    An empty string removes the key, so clearing a field on the Settings page falls
+    back to the env var / built-in default instead of persisting "" (which would
+    e.g. make every Ollama URL "/api/chat").
+    """
     import json
     current = _load_settings()
-    current.update(updates)
+    for k, v in updates.items():
+        if v == "":
+            current.pop(k, None)
+        else:
+            current[k] = v
     SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
     SETTINGS_PATH.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
     _reload_settings()
@@ -56,6 +65,9 @@ def _reload_settings() -> None:
     global EMBEDDING_PROVIDER, EMBEDDING_MODEL, EMBEDDING_DIM, EMBEDDING_API_KEY, LAST_EMBEDDING_MODEL
     global LLM_PROVIDER, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
     global OPENAI_BASE_URL, OPENAI_DRAFT_MODEL, OPENAI_POLISH_MODEL
+    global LMSTUDIO_URL, LMSTUDIO_DRAFT_MODEL, LMSTUDIO_POLISH_MODEL, LMSTUDIO_CONTEXT_TOKENS
+    global OLLAMA_URL, OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL
+    global OPENROUTER_DRAFT_MODEL, OPENROUTER_POLISH_MODEL
     global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
     global API_HOST, API_PORT, API_CORS_ORIGINS, API_TOKEN
     global PAPER_SOURCES
@@ -83,6 +95,15 @@ def _reload_settings() -> None:
     OPENAI_BASE_URL = _user_settings.get("openai_base_url", os.environ.get("OPENAI_BASE_URL", ""))
     OPENAI_DRAFT_MODEL = _user_settings.get("openai_draft_model", os.environ.get("OPENAI_DRAFT_MODEL", "gpt-5.4-mini"))
     OPENAI_POLISH_MODEL = _user_settings.get("openai_polish_model", os.environ.get("OPENAI_POLISH_MODEL", "gpt-5.5"))
+    LMSTUDIO_URL = _user_settings.get("lmstudio_url", os.environ.get("LMSTUDIO_URL", "http://localhost:1234/v1"))
+    LMSTUDIO_DRAFT_MODEL = _user_settings.get("lmstudio_draft_model", os.environ.get("LMSTUDIO_DRAFT_MODEL", ""))
+    LMSTUDIO_POLISH_MODEL = _user_settings.get("lmstudio_polish_model", os.environ.get("LMSTUDIO_POLISH_MODEL", ""))
+    LMSTUDIO_CONTEXT_TOKENS = int(_user_settings.get("lmstudio_context_tokens", os.environ.get("LMSTUDIO_CONTEXT_TOKENS", 0)) or 0)
+    OLLAMA_URL = _user_settings.get("ollama_url", os.environ.get("OLLAMA_URL", "http://localhost:11434"))
+    OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest"))
+    OLLAMA_POLISH_MODEL = _user_settings.get("ollama_polish_model", os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b"))
+    OPENROUTER_DRAFT_MODEL = _user_settings.get("openrouter_draft_model", os.environ.get("OPENROUTER_DRAFT_MODEL", "google/gemini-2.5-flash-preview"))
+    OPENROUTER_POLISH_MODEL = _user_settings.get("openrouter_polish_model", os.environ.get("OPENROUTER_POLISH_MODEL", "google/gemini-2.5-pro-preview"))
     WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
     WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
     WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
@@ -148,14 +169,18 @@ CLAUDE_DRAFT_MODEL = "claude-sonnet-4-6"
 CLAUDE_POLISH_MODEL = "claude-opus-4-7"
 
 # ── Ollama ────────────────────────────────────────────────────────────────
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-OLLAMA_DRAFT_MODEL = os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest")
-OLLAMA_POLISH_MODEL = os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b")
+OLLAMA_URL = _user_settings.get("ollama_url", os.environ.get("OLLAMA_URL", "http://localhost:11434"))
+OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest"))
+OLLAMA_POLISH_MODEL = _user_settings.get("ollama_polish_model", os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b"))
 
-# ── LM Studio ─────────────────────────────────────────────────────────────
-LMSTUDIO_URL = os.environ.get("LMSTUDIO_URL", "http://localhost:1234/v1")
-LMSTUDIO_DRAFT_MODEL = os.environ.get("LMSTUDIO_DRAFT_MODEL", "")
-LMSTUDIO_POLISH_MODEL = os.environ.get("LMSTUDIO_POLISH_MODEL", "")
+# ── LM Studio (any OpenAI-compatible local server, e.g. llama-server) ─────
+LMSTUDIO_URL = _user_settings.get("lmstudio_url", os.environ.get("LMSTUDIO_URL", "http://localhost:1234/v1"))
+LMSTUDIO_DRAFT_MODEL = _user_settings.get("lmstudio_draft_model", os.environ.get("LMSTUDIO_DRAFT_MODEL", ""))
+LMSTUDIO_POLISH_MODEL = _user_settings.get("lmstudio_polish_model", os.environ.get("LMSTUDIO_POLISH_MODEL", ""))
+# The context size (tokens) the local server was actually started with, e.g. llama-server's
+# -c flag. 0 means "unknown" -> generation.py falls back to MAX_CONTEXT_TOKENS, which is
+# sized for cloud models and can silently exceed what a local server can hold.
+LMSTUDIO_CONTEXT_TOKENS = int(_user_settings.get("lmstudio_context_tokens", os.environ.get("LMSTUDIO_CONTEXT_TOKENS", 0)) or 0)
 
 # ── OpenAI (also works with HuggingFace Inference Endpoints) ─────────────
 OPENAI_API_KEY = _user_settings.get("openai_api_key", os.environ.get("OPENAI_API_KEY", ""))
@@ -167,18 +192,8 @@ OPENAI_POLISH_MODEL = _user_settings.get("openai_polish_model", os.environ.get("
 # ── OpenRouter ────────────────────────────────────────────────────────────
 OPENROUTER_API_KEY = _user_settings.get("openrouter_api_key", os.environ.get("OPENROUTER_API_KEY", ""))
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_DRAFT_MODEL = os.environ.get("OPENROUTER_DRAFT_MODEL", "google/gemini-2.5-flash-preview")
-OPENROUTER_POLISH_MODEL = os.environ.get("OPENROUTER_POLISH_MODEL", "google/gemini-2.5-pro-preview")
-
-# ── Resolved models (based on provider) ──────────────────────────────────
-_PROVIDER_MODELS = {
-    "ollama": (OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL),
-    "lmstudio": (LMSTUDIO_DRAFT_MODEL, LMSTUDIO_POLISH_MODEL),
-    "claude": (CLAUDE_DRAFT_MODEL, CLAUDE_POLISH_MODEL),
-    "openai": (OPENAI_DRAFT_MODEL, OPENAI_POLISH_MODEL),
-    "openrouter": (OPENROUTER_DRAFT_MODEL, OPENROUTER_POLISH_MODEL),
-}
-DRAFT_MODEL, POLISH_MODEL = _PROVIDER_MODELS.get(LLM_PROVIDER, (OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL))
+OPENROUTER_DRAFT_MODEL = _user_settings.get("openrouter_draft_model", os.environ.get("OPENROUTER_DRAFT_MODEL", "google/gemini-2.5-flash-preview"))
+OPENROUTER_POLISH_MODEL = _user_settings.get("openrouter_polish_model", os.environ.get("OPENROUTER_POLISH_MODEL", "google/gemini-2.5-pro-preview"))
 
 MAX_CONTEXT_TOKENS = 180_000  # leave headroom below 200k
 

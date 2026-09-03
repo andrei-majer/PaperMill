@@ -216,6 +216,40 @@ Guidelines:
 Return ONLY valid JSON, no markdown fences, no explanation.
 """
 
+# ── Whole-Document Summary (map-reduce over tree leaf sections) ───────────
+# Two-pass so no single LLM call has to hold the whole document: pass 1
+# summarizes each leaf section on its own (small, bounded prompt), pass 2
+# combines those summaries — every page is read exactly once either way.
+
+TREE_SECTION_SUMMARY_PROMPT = """\
+You are summarizing one section of a larger document, for later use in a full-document summary.
+
+**Section:** {section_title} (pages {start_page}-{end_page})
+
+**Section text:**
+{section_text}
+
+**Instructions:**
+Write a dense, factual summary of this section — 3-6 sentences. Keep concrete details: numbers, \
+dates, named requirements, thresholds. Do not add outside knowledge, and do not reference other \
+sections. Write plain prose, no headings or bullet points.
+"""
+
+TREE_DOCUMENT_SUMMARY_REDUCE_PROMPT = """\
+You are combining section summaries into one coherent whole-document summary.
+
+**Document:** {pdf_name} ({total_pages} pages)
+
+**Section summaries, in document order:**
+{section_summaries}
+
+**Instructions:**
+Write a single coherent summary of the whole document from these section summaries. Preserve \
+concrete details (numbers, dates, named requirements, thresholds) — do not generalize them away. \
+Organize by topic, not by restating each section in turn. Write plain flowing prose, no headings \
+or bullet points, no meta-commentary about the summarization process itself.
+"""
+
 # ── Compiled Wiki Prompts ──────────────────────────────────────────────────
 
 WIKI_EXTRACTION_PROMPT = """\

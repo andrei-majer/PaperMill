@@ -1,3 +1,16 @@
+// Per-LLM-provider fields. Only the selected provider's fields render; the rest stay
+// in `settings` and are still sent on save, so switching providers loses nothing.
+// ollama_url is deliberately NOT here: the content scanner and Ollama embeddings use
+// it whatever the LLM provider is, so it is always shown.
+const SETTINGS_PROVIDER_FIELDS = {
+  ollama:     ['ollama_draft_model', 'ollama_polish_model'],
+  claude:     ['anthropic_api_key'],
+  openai:     ['openai_base_url', 'openai_draft_model', 'openai_polish_model', 'openai_api_key'],
+  openrouter: ['openrouter_draft_model', 'openrouter_polish_model', 'openrouter_api_key'],
+  lmstudio:   ['lmstudio_url', 'lmstudio_draft_model', 'lmstudio_polish_model', 'lmstudio_context_tokens'],
+};
+const SETTINGS_ALL_PROVIDER_FIELDS = Object.values(SETTINGS_PROVIDER_FIELDS).flat();
+
 document.addEventListener('alpine:init', () => {
   Alpine.data('settingsView', () => ({
     settings: {}, secretKeys: ['anthropic_api_key','openai_api_key','openrouter_api_key','embedding_api_key','api_token'],
@@ -6,18 +19,27 @@ document.addEventListener('alpine:init', () => {
     embeddingProviders: ['local','ollama','openai'],
     descriptions: {
       'paper_title': 'The title of your academic paper, used for outlines and exported document headers.',
-      'llm_provider': 'The LLM provider for drafting and polishing text (Ollama, Claude, OpenAI, etc.).',
-      'openai_base_url': 'Custom endpoint URL if using an OpenAI-compatible API (e.g., DeepSeek, LM Studio).',
-      'openai_draft_model': 'The model name used for drafting when LLM provider is OpenAI (e.g., gpt-4o-mini).',
-      'openai_polish_model': 'The model name used for polishing/rewriting when LLM provider is OpenAI (e.g., gpt-4o).',
-      'embedding_provider': 'Source for vector embeddings. "local" uses Jina v3 on your local GPU/CPU.',
-      'embedding_model': 'The model used for creating vector embeddings (e.g., jinaai/jina-embeddings-v3).',
+      'llm_provider': 'Which service generates text for drafting, polishing, chat and tree indexes. Only the settings for the selected provider are shown below.',
+      'openai_base_url': 'Endpoint URL. Leave empty for api.openai.com, or set any OpenAI-compatible API such as DeepSeek.',
+      'openai_draft_model': 'Model for drafting and chat (fast, cheaper), e.g. gpt-5.4-mini.',
+      'openai_polish_model': 'Model for polishing and rewriting (slower, stronger), e.g. gpt-5.5.',
+      'lmstudio_url': 'Base URL of the local OpenAI-compatible server — LM Studio, llama-server, etc. — e.g. http://localhost:8585/v1.',
+      'lmstudio_draft_model': 'Model for drafting and chat. Must match a model the server has loaded (see its /v1/models).',
+      'lmstudio_polish_model': 'Model for polishing and rewriting. Can be the same as the draft model.',
+      'lmstudio_context_tokens': 'Context size (tokens) the server was actually started with, e.g. llama-server\'s -c value. 0 = unknown, falls back to a size meant for cloud models — set this to avoid overflowing the server\'s real context on large requests (tree building, document summaries).',
+      'ollama_url': 'Ollama server URL, e.g. http://127.0.0.1:11434. Always shown: the content scanner and Ollama embeddings use it even when text generation runs on another provider.',
+      'ollama_draft_model': 'Ollama model for drafting and chat (must be pulled), e.g. llama3.1:latest.',
+      'ollama_polish_model': 'Ollama model for polishing and rewriting, e.g. gemma4:12b.',
+      'openrouter_draft_model': 'OpenRouter model id for drafting and chat, e.g. google/gemini-2.5-flash-preview.',
+      'openrouter_polish_model': 'OpenRouter model id for polishing and rewriting, e.g. google/gemini-2.5-pro-preview.',
+      'embedding_provider': 'Who computes the vectors: "local" = PaperMill itself on your GPU via sentence-transformers; "ollama" = your Ollama server; "openai" = the OpenAI API. Changing this requires re-ingesting all documents.',
+      'embedding_model': 'The model used for creating vector embeddings.',
       'embedding_dim': 'Vector dimensionality of the embedding model (e.g., 1024 for Jina v3).',
       'last_embedding_model': 'The last embedding model used (changing this requires re-ingesting your documents).',
-      'anthropic_api_key': 'API key for Anthropic Claude models.',
-      'openai_api_key': 'API key for OpenAI models (or custom compatible endpoints).',
-      'openrouter_api_key': 'API key for OpenRouter service.',
-      'embedding_api_key': 'API key for external embedding APIs (if not local/ollama).',
+      'anthropic_api_key': 'API key from console.anthropic.com. Models are fixed in config (Sonnet for drafting, Opus for polishing).',
+      'openai_api_key': 'API key for the endpoint above (OpenAI, or the compatible service set in Base URL).',
+      'openrouter_api_key': 'API key from openrouter.ai.',
+      'embedding_api_key': 'API key for the OpenAI embeddings endpoint.',
       'wiki_auto_compile': 'Automatically compile research concepts and facts into the local Wiki.',
       'wiki_compile_model_role': 'Which model configuration to use for compiling the Wiki (draft or polish).',
       'wiki_min_sources': 'Minimum number of unique document sources required to canonicalize a Wiki concept.',
@@ -33,7 +55,6 @@ document.addEventListener('alpine:init', () => {
       'General Settings': 'settings',
       'Language Models (LLM)': 'brain',
       'Embeddings': 'database',
-      'API Keys': 'key',
       'Wiki Compilation': 'book-open',
       'Document Export': 'file-text',
       'Server & Security': 'server',
@@ -43,12 +64,38 @@ document.addEventListener('alpine:init', () => {
       'General Settings',
       'Language Models (LLM)',
       'Embeddings',
-      'API Keys',
       'Wiki Compilation',
       'Document Export',
       'Server & Security',
       'Other'
     ],
+    // Display text for select options; the stored value stays the bare id.
+    optionLabels: {
+      embedding_provider: {
+        local:  'local (GPU, sentence-transformers)',
+        ollama: 'ollama (server at Ollama URL)',
+        openai: 'openai (API)',
+      },
+    },
+    optionLabel(key, p) { return (this.optionLabels[key] || {})[p] || p; },
+    // The embedding model field means a different kind of name per provider.
+    embeddingModelDesc: {
+      local:  'Hugging Face model id, loaded with sentence-transformers on the local GPU, e.g. jinaai/jina-embeddings-v3.',
+      ollama: 'Embedding model tag pulled into Ollama (see "ollama list"), e.g. nomic-embed-text or bge-m3. Chat models will not work here.',
+      openai: 'OpenAI embedding model id, e.g. text-embedding-3-large.',
+    },
+    desc(k) {
+      if (k === 'embedding_model') return this.embeddingModelDesc[this.settings.embedding_provider] || this.descriptions[k];
+      return this.descriptions[k];
+    },
+    visible(k) {
+      const llm = this.settings.llm_provider, emb = this.settings.embedding_provider;
+      // openai_api_key is also the fallback key for OpenAI embeddings (core/embedder.py).
+      if (k === 'openai_api_key') return llm === 'openai' || emb === 'openai';
+      if (k === 'embedding_api_key') return emb === 'openai';
+      if (SETTINGS_ALL_PROVIDER_FIELDS.includes(k)) return (SETTINGS_PROVIDER_FIELDS[llm] || []).includes(k);
+      return true;
+    },
     // Structured data managed in their own views (Writing outline, Sources scoping).
     // They are arrays/objects and must NOT render as flat text inputs ([object Object]).
     hiddenKeys: ['paper_outline','paper_sources'],
@@ -59,10 +106,8 @@ document.addEventListener('alpine:init', () => {
     label(k) { return k.replace(/_/g,' ').replace(/\b\w/g, c=>c.toUpperCase()); },
     group(k) {
       if (k === 'paper_title') return 'General Settings';
-      if (k === 'llm_provider' || k.startsWith('openai_')) return 'Language Models (LLM)';
-      if (k.startsWith('embedding_') && k !== 'embedding_api_key') return 'Embeddings';
-      if (k === 'last_embedding_model') return 'Embeddings';
-      if (k.endsWith('_api_key')) return 'API Keys';
+      if (k === 'llm_provider' || k === 'ollama_url' || SETTINGS_ALL_PROVIDER_FIELDS.includes(k)) return 'Language Models (LLM)';
+      if (k.startsWith('embedding_') || k === 'last_embedding_model') return 'Embeddings';
       if (k.startsWith('wiki_')) return 'Wiki Compilation';
       if (k.startsWith('docx_')) return 'Document Export';
       if (k.startsWith('api_')) return 'Server & Security';
@@ -73,9 +118,8 @@ document.addEventListener('alpine:init', () => {
     // as their own sub-block). Anything not listed sorts alphabetically after.
     keyOrder: [
       'paper_title',
-      'llm_provider', 'openai_base_url', 'openai_draft_model', 'openai_polish_model',
-      'embedding_provider', 'embedding_model', 'embedding_dim', 'last_embedding_model',
-      'anthropic_api_key', 'openai_api_key', 'openrouter_api_key', 'embedding_api_key',
+      'llm_provider', 'ollama_url', ...SETTINGS_ALL_PROVIDER_FIELDS,
+      'embedding_provider', 'embedding_model', 'embedding_dim', 'last_embedding_model', 'embedding_api_key',
       'wiki_auto_compile', 'wiki_compile_model_role', 'wiki_min_sources',
       'docx_font', 'docx_font_size', 'docx_line_spacing', 'docx_margin_inches',
       'api_host', 'api_port', 'api_token'
@@ -83,6 +127,7 @@ document.addEventListener('alpine:init', () => {
     groupKeys(g) {
       return Object.keys(this.settings).filter(k =>
         this.group(k)===g &&
+        this.visible(k) &&
         !this.hiddenKeys.includes(k) &&
         (this.isSecret(k) || typeof this.settings[k] !== 'object' || this.settings[k] === null)
       ).sort((a, b) => {
