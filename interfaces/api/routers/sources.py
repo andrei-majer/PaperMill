@@ -38,6 +38,7 @@ async def list_sources():
         out.append({
             "name": n,
             "tree_indexed": tree_index.has_tree_index(n),
+            "summary_cached": tree_index.has_document_summary(n),
             "type": kind,
             "added": added,
         })
@@ -154,6 +155,29 @@ async def delete_tree(name: str = Query(...)):
     name = safe_name(name, config.PDF_DIR)
     tree_index.delete_tree_index(name)
     return {"deleted_tree": name}
+
+
+@router.post("/summarize")
+async def summarize_document(name: str = Query(...)):
+    """Build (or rebuild) a whole-document summary. Requires a tree index — see /tree."""
+    name = safe_name(name, config.PDF_DIR)
+    if not tree_index.has_tree_index(name):
+        raise HTTPException(status_code=409, detail="No tree index — build one first (POST /tree)")
+    pdf_path = config.PDF_DIR / name
+
+    def work(progress_callback=None):
+        return tree_index.summarize_document(pdf_path, progress_callback=progress_callback)
+
+    return {"job_id": jobs.submit(work)}
+
+
+@router.get("/summary")
+async def get_document_summary(name: str = Query(...)):
+    name = safe_name(name, config.PDF_DIR)
+    summary = tree_index.get_document_summary(name)
+    if not summary:
+        raise HTTPException(status_code=404, detail="No document summary cached — build one first (POST /summarize)")
+    return summary
 
 
 class PaperSourcesIn(BaseModel):

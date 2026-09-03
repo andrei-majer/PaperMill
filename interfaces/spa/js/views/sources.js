@@ -73,6 +73,12 @@ document.addEventListener('alpine:init', () => {
     async reingest() { try { const {job_id} = await API.req('POST','/api/sources/reingest'); this._track(job_id,'Reingest', r => this._summarizeIngest(r)); } catch(e){ this.$store.app.notify('error', e.message); } },
     async buildTree(name) { try { const {job_id} = await API.req('POST','/api/sources/tree?name='+encodeURIComponent(name)); this._track(job_id,'Tree '+name); } catch(e){ this.$store.app.notify('error', e.message); } },
     async delTree(name) { try { await API.req('DELETE','/api/sources/tree?name='+encodeURIComponent(name)); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
+    // Map-reduce whole-document summary — reads each tree section once, then combines them.
+    // Chat (tree mode) uses the cached result automatically for whole-document-style questions.
+    async summarize(name) {
+      try { const {job_id} = await API.req('POST','/api/sources/summarize?name='+encodeURIComponent(name)); this._track(job_id, 'Summarize '+name, () => ({level:'success', message:'Document summary ready — Chat (tree mode) will use it for whole-document questions'})); }
+      catch(e){ this.$store.app.notify('error', e.message); }
+    },
     async del(name) { try { await API.req('DELETE','/api/sources?name='+encodeURIComponent(name)); this.load(); } catch(e){ this.$store.app.notify('error', e.message); } },
     _track(jobId, label, summarize) {
       this.progress = {label, current:0, total:0, message:'starting'};

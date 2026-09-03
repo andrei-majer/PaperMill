@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 
 import config
 from config import (
-    OLLAMA_URL,
     SCANNER_SCAN_CHAT_INPUT,
 )
 from core.prompts import (
@@ -63,23 +62,45 @@ class GenerationStats:
 
 # ── Provider dispatch ─────────────────────────────────────────────────────
 
-def _generate(model: str, system: str, messages: list[dict], max_tokens: int = 4096) -> tuple[str, GenerationStats]:
-    """Generate text using the configured LLM provider. Returns (text, stats)."""
+def _context_limit_tokens() -> int:
+    """Effective context budget for the current provider.
+
+    MAX_CONTEXT_TOKENS (180k) is sized for cloud models. A local llama-server/LM
+    Studio instance runs with whatever -c it was started with — usually far less —
+    so honor LMSTUDIO_CONTEXT_TOKENS when it's set and the provider is lmstudio.
+    """
+    if config.LLM_PROVIDER == "lmstudio" and config.LMSTUDIO_CONTEXT_TOKENS:
+        return config.LMSTUDIO_CONTEXT_TOKENS
+    return config.MAX_CONTEXT_TOKENS
+
+
+def _generate(
+    model: str, system: str, messages: list[dict], max_tokens: int = 4096, disable_thinking: bool = False
+) -> tuple[str, GenerationStats]:
+    """Generate text using the configured LLM provider. Returns (text, stats).
+
+    disable_thinking: skip a "thinking" model's <think> reasoning trace for tasks
+    that don't need it (structured JSON extraction, section-level summarization).
+    Currently only honored for provider=lmstudio (see _generate_openai_compat) —
+    it's a llama.cpp/vLLM chat-template extension, not a standard OpenAI field.
+    """
     # ── Fix 3: rough token guard ───────────────────────────────────────────
     # Estimate ~4 chars per token as a conservative heuristic.
+    context_limit = _context_limit_tokens()
     estimated_prompt_tokens = (
         len(system) + sum(len(m.get("content", "")) for m in messages)
     ) // 4
     estimated_total = estimated_prompt_tokens + max_tokens
-    if estimated_total > config.MAX_CONTEXT_TOKENS:
+    if estimated_total > context_limit:
         logger.warning(
-            "Estimated context (%d tokens) exceeds MAX_CONTEXT_TOKENS (%d). "
+            "Estimated context (%d tokens) exceeds the %d-token limit for provider %r. "
             "Truncating message content to fit.",
             estimated_total,
-            config.MAX_CONTEXT_TOKENS,
+            context_limit,
+            config.LLM_PROVIDER,
         )
         # How many chars are available for message content after system + max_tokens headroom.
-        available_tokens = config.MAX_CONTEXT_TOKENS - max_tokens - len(system) // 4
+        available_tokens = context_limit - max_tokens - len(system) // 4
         available_chars = max(available_tokens * 4, 0)
         truncated: list[dict] = []
         remaining = available_chars
@@ -107,6 +128,7 @@ def _generate(model: str, system: str, messages: list[dict], max_tokens: int = 4
             api_key="lm-studio",
             base_url=config.LMSTUDIO_URL,
             provider_name="lmstudio",
+            disable_thinking=disable_thinking,
         )
     if provider == "openai":
         return _generate_openai_compat(
@@ -171,7 +193,7 @@ def _generate_ollama(model: str, system: str, messages: list[dict], max_tokens: 
         },
     }).encode("utf-8")
 
-    url = f"{OLLAMA_URL}/api/chat"
+    url = f"{config.OLLAMA_URL}/api/chat"
     req = urllib.request.Request(
         url,
         data=payload,
@@ -231,6 +253,7 @@ def _generate_openai_compat(
     api_key: str,
     base_url: str | None,
     provider_name: str,
+    disable_thinking: bool = False,
 ) -> tuple[str, GenerationStats]:
     """Generate via the OpenAI-compatible API (works for OpenAI, OpenRouter, etc.)."""
     from openai import OpenAI
@@ -243,12 +266,16 @@ def _generate_openai_compat(
     oai_messages = [{"role": "system", "content": system}]
     oai_messages.extend(messages)
 
+    create_kwargs = dict(model=model, messages=oai_messages, max_tokens=max_tokens)
+    if disable_thinking and provider_name == "lmstudio":
+        # llama.cpp/vLLM chat-template extension for Qwen3-family "thinking" models.
+        # A plain "/no_think" instruction in the prompt does NOT work — the model
+        # reasons about the instruction instead of skipping reasoning (verified).
+        # Scoped to lmstudio: not a standard OpenAI field, unverified elsewhere.
+        create_kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+
     t0 = time.perf_counter()
-    response = client.chat.completions.create(
-        model=model,
-        messages=oai_messages,
-        max_tokens=max_tokens,
-    )
+    response = client.chat.completions.create(**create_kwargs)
     elapsed = time.perf_counter() - t0
 
     text = response.choices[0].message.content or ""

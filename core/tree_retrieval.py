@@ -6,15 +6,60 @@ the generation pipeline works unchanged.
 
 import json
 import logging
+import re
 
 import pdfplumber
 
 import config
 from core.generation import _generate, _get_model
-from core.tree_index import load_tree_index, list_tree_indexed_sources
+from core.tree_index import load_tree_index, list_tree_indexed_sources, get_document_summary
 from core.scanner import scan_text
 
 logger = logging.getLogger(__name__)
+
+# Heuristic, not exact intent detection: matched queries prefer the cached
+# map-reduce document summary (core.tree_index.summarize_document) over the
+# normal per-query section selection below. A false negative just falls
+# through to that normal flow — a false positive would return a fixed
+# document summary for a question the summary doesn't actually answer, so
+# these patterns are deliberately narrow (whole/entire/full + document/paper,
+# or "summarize the document/paper/everything") rather than broad keyword
+# matching on words like "summarize" alone.
+_WHOLE_DOCUMENT_PATTERNS = re.compile(
+    r"\b(whole|entire|full)\s+(document|paper|pdf)\b"
+    r"|\bsummar\w*\s+((the|this|my)\s+)?(document|paper|pdf|everything)\b"
+    r"|\b(document|paper)\s+summary\b"
+    r"|\boverview\s+of\s+the\s+(document|paper)\b",
+    re.IGNORECASE,
+)
+
+
+def _cached_summary_chunk(query: str, source_filter: str | None) -> list[dict] | None:
+    """Return a single-chunk result from a cached whole-document summary, or None
+    if the shortcut doesn't apply (see _WHOLE_DOCUMENT_PATTERNS docstring above)."""
+    if not _WHOLE_DOCUMENT_PATTERNS.search(query):
+        return None
+
+    if source_filter:
+        pdf_name = source_filter
+    else:
+        candidates = list_tree_indexed_sources()
+        if len(candidates) != 1:
+            return None  # ambiguous — which document is "the document"?
+        pdf_name = candidates[0]
+
+    summary = get_document_summary(pdf_name)
+    if not summary:
+        return None
+
+    return [{
+        "text": summary["text"],
+        "source_pdf": pdf_name,
+        "page_start": 1,
+        "page_end": None,
+        "section_hint": "Whole-document summary",
+        "chunk_index": 0,
+    }]
 
 
 def _format_tree_for_prompt(tree: dict, indent: int = 0) -> str:
@@ -82,6 +127,10 @@ def tree_search(
         {text, source_pdf, page_start, page_end, section_hint, chunk_index}
     """
     from core.prompts import TREE_RETRIEVAL_PROMPT
+
+    shortcut = _cached_summary_chunk(query, source_filter)
+    if shortcut is not None:
+        return _safety_scan(shortcut, query)
 
     # Gather tree indexes for available documents
     indexed_sources = list_tree_indexed_sources()

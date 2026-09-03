@@ -14,17 +14,28 @@ _SECRET_KEYS = {
 }
 # Keys with defaults in config.py that aren't necessarily persisted yet — always
 # shown in Settings so they're discoverable and editable without an env var.
-_DEFAULT_VISIBLE_KEYS = {
-    "openai_base_url": "",
-    "openai_draft_model": "gpt-5.4-mini",
-    "openai_polish_model": "gpt-5.5",
-    **{k: "" for k in _SECRET_KEYS if k != "api_token"},  # api_token is always already set
-}
+# The provider selectors must be here too, or a fresh install (settings.json holding
+# only api_token) renders an empty Language Models card.
+_CONFIG_BACKED_KEYS = (
+    "llm_provider", "embedding_provider",
+    "openai_base_url", "openai_draft_model", "openai_polish_model",
+    "lmstudio_url", "lmstudio_draft_model", "lmstudio_polish_model", "lmstudio_context_tokens",
+    "ollama_url", "ollama_draft_model", "ollama_polish_model",
+    "openrouter_draft_model", "openrouter_polish_model",
+)
+
+
+def _default_visible() -> dict:
+    # Built per request, not at import: config values change on every save/reload
+    # and env-supplied values must show pre-filled so one Save can persist them.
+    s = {k: getattr(config, k.upper()) for k in _CONFIG_BACKED_KEYS}
+    s.update({k: "" for k in _SECRET_KEYS if k != "api_token"})  # api_token is always already set
+    return s
 
 
 @router.get("/settings")
 async def get_settings():
-    s = {**_DEFAULT_VISIBLE_KEYS, **config._load_settings()}
+    s = {**_default_visible(), **config._load_settings()}
     for k in _SECRET_KEYS:
         if k in s:
             s[k] = "set" if s[k] else "unset"

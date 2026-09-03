@@ -84,12 +84,39 @@ def _extract_page_texts(pdf_path: Path) -> list[dict]:
     return pages
 
 
-def _call_llm(prompt: str) -> str:
-    """Send a prompt to the configured LLM and return the response text."""
-    from core.prompts import get_prompt
+def _call_llm(prompt: str, disable_thinking: bool = True) -> str:
+    """Send a prompt to the configured LLM and return the response text.
+
+    disable_thinking defaults True: most structural JSON extraction (TOC detection,
+    top-level structure generation) is mechanical and doesn't need reasoning, and
+    thinking makes these calls dramatically slower (verified: ~14x on a trivial
+    prompt) and risks the empty-response failure mode a thinking model's <think>
+    trace can cause when it eats the whole token budget before an answer emerges.
+
+    _subdivide_section passes False: with thinking off, subdivision was observed
+    to occasionally hallucinate — producing children that are a whole separate
+    breakdown of the document instead of subsections of the given page range
+    (e.g. a short "Donations" leaf got 4 children that were actually a second,
+    unrelated table of contents). The judgment call of "what belongs under THIS
+    narrow section" needs the reasoning pass; TOC detection and initial structure
+    generation did not show this failure mode.
+    """
     system = "You are a document analysis assistant. Follow instructions precisely and return only valid JSON."
     messages = [{"role": "user", "content": prompt}]
-    text, _stats = _generate(_get_model("draft"), system, messages, max_tokens=4096)
+    text, _stats = _generate(_get_model("draft"), system, messages, max_tokens=4096, disable_thinking=disable_thinking)
+    return text.strip()
+
+
+def _call_llm_prose(prompt: str, max_tokens: int, disable_thinking: bool = True) -> str:
+    """Like _call_llm but for free-form prose (not JSON) — used by summarize_document.
+
+    disable_thinking defaults True (per-section map summaries are extraction, not
+    synthesis) but the reduce step passes False to keep reasoning for combining
+    section summaries into one coherent whole.
+    """
+    system = "You are a precise technical summarizer. Write plain prose only — no JSON, no markdown fences, no headings."
+    messages = [{"role": "user", "content": prompt}]
+    text, _stats = _generate(_get_model("draft"), system, messages, max_tokens=max_tokens, disable_thinking=disable_thinking)
     return text.strip()
 
 
@@ -183,7 +210,7 @@ def _subdivide_section(section: dict, pages: list[dict]) -> list[dict]:
         page_count=page_count,
         pages_text=pages_text,
     )
-    response = _call_llm(prompt)
+    response = _call_llm(prompt, disable_thinking=False)  # see _call_llm docstring — subdivision needs the reasoning pass
 
     try:
         result = _parse_json_response(response)
@@ -248,15 +275,19 @@ def build_tree_index(pdf_path: Path, progress_callback=None) -> dict:
     if toc_result and toc_result.get("sections"):
         sections = toc_result["sections"]
         logger.info("Found TOC in %s with %d sections", pdf_path.name, len(sections))
-
-        # Fill in end_page for TOC-derived sections (TOC often only has start pages)
-        _fill_end_pages(sections, total_pages)
     else:
         # Step 2: Generate structure from scratch
         if progress_callback:
             progress_callback("Generating document structure...")
 
         sections = _generate_structure(pages)
+
+    # Sanitize page ranges regardless of source: TOC entries often only carry
+    # start_page, and LLM-generated ranges can be out of order, decreasing
+    # (end < start), or out of bounds. An unfixed bad range (e.g. a section
+    # spanning 0 to total_pages) inflates its page_span past the subdivision
+    # threshold and cascades into garbage subsections below — sanitize first.
+    sections = _sanitize_page_ranges(sections, total_pages)
 
     # Step 3: Subdivide large sections
     if progress_callback:
@@ -279,23 +310,175 @@ def build_tree_index(pdf_path: Path, progress_callback=None) -> dict:
     return tree
 
 
-def _fill_end_pages(sections: list[dict], total_pages: int) -> None:
-    """Fill in missing end_page values for TOC-derived sections.
+def _sanitize_page_ranges(sections: list[dict], total_pages: int, parent_end: int | None = None) -> list[dict]:
+    """Validate and repair start_page/end_page on a list of sibling sections.
 
-    TOC entries often only have start_page. This infers end_page from the
-    next sibling's start_page.
+    Handles both TOC entries (often start_page only) and LLM-generated ranges
+    (which can be missing, out of order, decreasing, or out of bounds):
+    - start_page is clamped to [1, parent_end]
+    - a missing/invalid end_page is inferred from the next sibling whose
+      start_page is actually later (skipping ties/duplicates/garbage values)
+      instead of blindly trusting list order
+    - end_page is then clamped to [start_page, parent_end], so end < start
+      (e.g. a "12-11" range) can no longer happen
+    - children are sanitized recursively against their own section's end_page
     """
+    bound = parent_end if parent_end is not None else total_pages
+    n = len(sections)
     for i, section in enumerate(sections):
-        if "end_page" not in section or not section["end_page"]:
-            if i + 1 < len(sections):
-                section["end_page"] = sections[i + 1].get("start_page", total_pages) - 1
-            else:
-                section["end_page"] = total_pages
+        start = section.get("start_page")
+        if not isinstance(start, int) or start < 1:
+            start = 1
+        start = min(start, bound)
+        section["start_page"] = start
 
-        # Ensure children have end_page values too
+        end = section.get("end_page")
+        if not isinstance(end, int) or end < start:
+            end = bound
+            for later in sections[i + 1:]:
+                nxt_start = later.get("start_page")
+                if isinstance(nxt_start, int) and nxt_start > start:
+                    end = nxt_start - 1
+                    break
+        end = max(start, min(end, bound))
+        section["end_page"] = end
+
         if section.get("children"):
-            parent_end = section["end_page"]
-            _fill_end_pages(section["children"], parent_end)
+            section["children"] = _sanitize_page_ranges(section["children"], total_pages, end)
+
+    return sections
+
+
+def _collect_leaves(sections: list[dict], parent_path: str = "") -> list[dict]:
+    """Flatten a tree into its leaf sections, each with a breadcrumb path."""
+    leaves = []
+    for section in sections:
+        title = section.get("title", "Untitled")
+        path = f"{parent_path} > {title}" if parent_path else title
+        children = section.get("children") or []
+        if children:
+            leaves.extend(_collect_leaves(children, path))
+        else:
+            leaves.append({
+                "path": path,
+                "start_page": section.get("start_page", 1),
+                "end_page": section.get("end_page", section.get("start_page", 1)),
+            })
+    return leaves
+
+
+def has_document_summary(pdf_name: str) -> bool:
+    """Check if a cached whole-document summary exists for the given PDF."""
+    tree = load_tree_index(pdf_name)
+    return bool(tree and tree.get("document_summary", {}).get("text"))
+
+
+def get_document_summary(pdf_name: str) -> dict | None:
+    """Return the cached whole-document summary dict, or None if not built."""
+    tree = load_tree_index(pdf_name)
+    if not tree:
+        return None
+    summary = tree.get("document_summary")
+    return summary if summary and summary.get("text") else None
+
+
+def summarize_document(pdf_path: Path, progress_callback=None) -> dict:
+    """Map-reduce summary of a whole document, using its tree index's leaf sections.
+
+    Pass 1 summarizes each leaf section on its own (bounded prompt — a leaf is at
+    most _SUBDIVISION_THRESHOLD pages by construction). Pass 2 combines those
+    summaries into one. Every page is read exactly once either way, so this stays
+    well under context limits that a single "read the whole PDF" call would blow
+    past on a local model. Requires an existing tree index (build_tree_index first).
+
+    Returns the full tree dict with a "document_summary" key added, and persists it
+    to the same tree index file so it survives restarts and is dropped when the
+    tree is (delete_tree_index / re-ingest).
+    """
+    from core.prompts import TREE_SECTION_SUMMARY_PROMPT, TREE_DOCUMENT_SUMMARY_REDUCE_PROMPT
+
+    pdf_path = Path(pdf_path)
+    pdf_name = pdf_path.name
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+
+    tree = load_tree_index(pdf_name)
+    if not tree:
+        raise RuntimeError(f"No tree index for {pdf_name} — build one first")
+
+    leaves = _collect_leaves(tree.get("sections", []))
+    if not leaves:
+        raise RuntimeError(f"Tree index for {pdf_name} has no sections to summarize")
+
+    pages_by_num = {p["page_num"]: p["text"] for p in _extract_page_texts(pdf_path)}
+
+    total = len(leaves)
+    section_summaries = []
+    for i, leaf in enumerate(leaves):
+        if progress_callback:
+            progress_callback(i, total, f"Summarizing: {leaf['path']}")
+
+        text = "\n\n".join(
+            pages_by_num.get(p, "") for p in range(leaf["start_page"], leaf["end_page"] + 1)
+        ).strip()
+        if not text:
+            continue
+
+        prompt = TREE_SECTION_SUMMARY_PROMPT.format(
+            section_title=leaf["path"],
+            start_page=leaf["start_page"],
+            end_page=leaf["end_page"],
+            section_text=text,
+        )
+        # 4096, not a tighter budget sized for a 3-6 sentence answer: a thinking
+        # model (e.g. ThinkingCap-Qwen) spends output tokens on its <think> trace
+        # before the answer, and a small max_tokens can exhaust the budget on
+        # reasoning alone, leaving content empty. Matches the budget the tree
+        # structure/subdivision calls already use successfully for this reason.
+        summary_text = _call_llm_prose(prompt, max_tokens=4096)
+        if summary_text:
+            section_summaries.append({"path": leaf["path"], "summary": summary_text})
+        else:
+            logger.warning("Empty summary for %s section %r — skipped", pdf_name, leaf["path"])
+
+    if not section_summaries:
+        raise RuntimeError(f"No section text could be extracted for {pdf_name}")
+
+    if progress_callback:
+        progress_callback(total, total, "Combining section summaries...")
+
+    combined = "\n\n".join(f"### {s['path']}\n{s['summary']}" for s in section_summaries)
+    reduce_prompt = TREE_DOCUMENT_SUMMARY_REDUCE_PROMPT.format(
+        pdf_name=pdf_name,
+        total_pages=tree.get("total_pages", len(pages_by_num)),
+        section_summaries=combined,
+    )
+    # 8192, not 4096: combining ~10+ dense section summaries into flowing prose can
+    # itself run past 4096 output tokens on a large document — verified truncation
+    # mid-sentence on an 84-page/10-section doc at 4096 (cut off before covering
+    # the last 2-3 sections at all). The map calls above stay at 4096 since each
+    # is a short 3-6 sentence summary and was never observed to hit that ceiling.
+    final_text = _call_llm_prose(reduce_prompt, max_tokens=8192, disable_thinking=False)
+    if final_text and not final_text.rstrip().endswith((".", "!", "?", '"')):
+        # Cheap truncation smell test — doesn't end on sentence punctuation, likely
+        # cut off mid-sentence by hitting max_tokens (observed at 4096 before this
+        # was raised to 8192; kept as a tripwire in case a large enough document
+        # hits 8192 too, so the failure is visible instead of silently accepted).
+        logger.warning(
+            "Document summary for %s does not end in sentence-ending punctuation "
+            "— likely truncated by max_tokens, not a complete summary",
+            pdf_name,
+        )
+
+    tree["document_summary"] = {
+        "text": final_text,
+        "model": _get_model("draft"),
+        "section_count": len(section_summaries),
+    }
+    _tree_index_path(pdf_name).write_text(
+        json.dumps(tree, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    return tree
 
 
 def list_tree_indexed_sources() -> list[str]:
