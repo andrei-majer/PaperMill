@@ -2106,7 +2106,11 @@ body.dark-mode .po-document-panel {
     flex-direction: column;
     gap: 9px;
 }
-.composer-modes { display: flex; gap: 4px; }
+.composer-modes { display: flex; gap: 4px; align-items: flex-start; flex-wrap: wrap; }
+/* Per-mode "what to ask / what you get" line next to the mode pills. */
+.mode-hint { display: flex; flex-direction: column; gap: 2px; margin-left: 8px; font-size: 0.74rem; line-height: 1.35; color: var(--text-muted); flex: 1; min-width: 200px; }
+.mode-hint b { color: var(--text-secondary, var(--text-primary)); font-weight: 600; }
+.chat-mode-intro { font-size: 0.85rem; color: var(--text-muted); margin: -4px 0 10px; }
 .mode-pill {
     font-family: var(--font-mono);
     font-size: 0.7rem;

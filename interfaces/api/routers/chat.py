@@ -67,7 +67,10 @@ def _build_chat_iter(question: str, mode: str):
             tps = round(tokens / elapsed)
         else:
             tps = None
-        return {"text": text, "model": f"{provider}/{model}", "tokens": tokens, "tps": tps, "exact": exact}
+        return {"text": text, "model": f"{provider}/{model}", "tokens": tokens, "tps": tps, "exact": exact,
+                # Which retrieval mode produced this answer and on how many excerpts —
+                # shown in the message footer so the answer type is visible afterwards.
+                "mode": mode, "chunks": len(chunks)}
 
     return gen(), done, activity
 

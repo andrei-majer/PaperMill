@@ -252,6 +252,7 @@
           <div class="chat-empty-mark"><i data-lucide="compass"></i></div>
           <h2>Ask across your sources</h2>
           <p>Grounded answers with citations from your ingested documents.</p>
+          <p class="chat-mode-intro"><b x-text="modeInfo().l + ' mode'"></b> — <span x-text="modeInfo().ask"></span> Try one:</p>
           <div class="chat-suggestions">
             <template x-for="(s,i) in suggestions" :key="i">
               <button class="suggestion" @click="ask(s)" x-text="s"></button>
@@ -272,7 +273,7 @@
               <div x-show="m.role==='assistant' && m.text" class="msg-md" x-html="renderMd(m.text)"></div>
               <div class="typing" x-show="m.role==='assistant' && !m.text && streaming && i===messages.length-1"><span></span><span></span><span></span></div>
               <div class="msg-meta" x-show="m.role==='assistant' && !m.text && streaming && i===messages.length-1" x-text="activity.label()"></div>
-              <div class="msg-meta" x-show="m.role==='assistant' && m.meta && m.text" x-text="m.meta.model + (m.meta.tps ? ' · '+m.meta.tps+' tok/s' : '') + (m.meta.tokens ? ' · '+m.meta.tokens+' tokens' : '')"></div>
+              <div class="msg-meta" x-show="m.role==='assistant' && m.meta && m.text" x-text="metaLine(m.meta)"></div>
             </div>
           </div>
         </template>
@@ -280,8 +281,12 @@
       <div class="composer">
         <div class="composer-modes">
           <template x-for="mo in modes" :key="mo.v">
-            <button class="mode-pill" :class="{active: mode===mo.v}" @click="mode=mo.v" x-text="mo.l"></button>
+            <button class="mode-pill" :class="{active: mode===mo.v}" @click="mode=mo.v" x-text="mo.l" :title="'Ask: ' + mo.ask + '\n\nAnswer: ' + mo.answer"></button>
           </template>
+          <div class="mode-hint">
+            <span><b>Ask:</b> <span x-text="modeInfo().ask"></span></span>
+            <span><b>Answer:</b> <span x-text="modeInfo().answer"></span></span>
+          </div>
         </div>
         <div class="composer-row">
           <textarea x-ref="input" x-model="input" rows="1" placeholder="Ask a question…  (Enter to send, Shift+Enter for newline)" @keydown.enter="onEnter($event)" @input="autosize($event)"></textarea>

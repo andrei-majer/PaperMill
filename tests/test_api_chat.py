@@ -34,6 +34,7 @@ def test_chat_done_includes_inference_stats(monkeypatch):
     assert done["tokens"] == 1637
     assert done["tps"] == 63
     assert done["exact"] is True
+    assert done["mode"] == "vector" and done["chunks"] == 0  # answer type shown in the message footer
 
 
 def test_chat_streams(monkeypatch):
