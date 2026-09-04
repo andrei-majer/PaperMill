@@ -17,7 +17,7 @@ def test_chat_done_includes_inference_stats(monkeypatch):
                         lambda k, **f: "{context}{question}".format(**f) if k == "chat_context_template" else "sys")
     monkeypatch.setattr(generation, "format_chunks_as_context", lambda chunks, for_chat=False: "")
 
-    def fake_stream(model, system, messages, max_tokens=4096, stats=None):
+    def fake_stream(model, system, messages, max_tokens=4096, stats=None, on_activity=None):
         for p in ["Hello ", "world"]:
             yield p
         if stats is not None:
@@ -39,7 +39,7 @@ def test_chat_done_includes_inference_stats(monkeypatch):
 def test_chat_streams(monkeypatch):
     monkeypatch.setattr(config, "API_TOKEN", "t0ken")
     from interfaces.api.routers import chat as chatmod
-    monkeypatch.setattr(chatmod, "_build_chat_iter", lambda q, mode: (iter(["A", "B"]), lambda: {"text": "AB"}))
+    monkeypatch.setattr(chatmod, "_build_chat_iter", lambda q, mode: (iter(["A", "B"]), lambda: {"text": "AB"}, None))
     c = TestClient(create_app())
     with c.stream("POST", "/api/chat", json={"question": "hi", "mode": "vector"}, headers=H) as r:
         body = "".join(r.iter_text())

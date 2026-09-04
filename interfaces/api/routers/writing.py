@@ -4,9 +4,16 @@ from fastapi import APIRouter, Depends, Request, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from interfaces.api.deps import require_token
-from interfaces.api.streaming import stream_tokens
+from interfaces.api.streaming import stream_tokens, ActivityChannel, empty_output_error
+from core.generation import output_budget
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+
+# Output budget for Draft/Rewrite. Thinking stays on for prose, and the trace counts
+# against this: a Chapter-1 draft on deepseek-v4-flash used 7,383 tokens (5,746 of
+# them reasoning) of the old 8192 — the run before it tipped over and saved "".
+# Clamped to the live context by output_budget().
+WRITING_MAX_TOKENS = 16384
 
 
 class OutlineRow(BaseModel):
@@ -104,26 +111,31 @@ def _build_draft_iter(section_id: str, instructions: str):
         bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
         target_length=get_section_target_words(section_id),
     )
-    acc = []
+    acc, stats, activity = [], {}, ActivityChannel()
+    max_tokens = output_budget(WRITING_MAX_TOKENS)
 
     def gen():
         for piece in _generate_stream(_get_model("draft"), get_prompt("system_prompt"),
-                                      [{"role": "user", "content": prompt}], max_tokens=8192):
+                                      [{"role": "user", "content": prompt}], max_tokens=max_tokens,
+                                      stats=stats, on_activity=activity.emit):
             acc.append(piece)
             yield piece
 
     def on_done():
         text = "".join(acc)
+        if not text.strip():
+            # Never save an empty draft as "done" — surface why instead.
+            raise empty_output_error(stats, max_tokens)
         save_section(section_id, title, text, status="draft")
         return {"text": text, "section_id": section_id}
 
-    return gen(), on_done
+    return gen(), on_done, activity
 
 
 @router.post("/draft")
 async def draft(body: DraftIn, request: Request):
-    token_iter, on_done = await run_in_threadpool(_build_draft_iter, body.section_id, body.instructions)
-    return stream_tokens(token_iter, on_done, request)
+    token_iter, on_done, activity = await run_in_threadpool(_build_draft_iter, body.section_id, body.instructions)
+    return stream_tokens(token_iter, on_done, request, activity=activity)
 
 
 def _build_rewrite_iter(section_id: str, instructions: str):
@@ -144,20 +156,24 @@ def _build_rewrite_iter(section_id: str, instructions: str):
         context="No additional reference material.",
         bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
     )
-    acc = []
+    acc, stats, activity = [], {}, ActivityChannel()
+    max_tokens = output_budget(WRITING_MAX_TOKENS)
 
     def gen():
         for piece in _generate_stream(_get_model("polish"), get_prompt("system_prompt"),
-                                      [{"role": "user", "content": prompt}], max_tokens=8192):
+                                      [{"role": "user", "content": prompt}], max_tokens=max_tokens,
+                                      stats=stats, on_activity=activity.emit):
             acc.append(piece)
             yield piece
 
     def on_done():
         text = "".join(acc)
+        if not text.strip():
+            raise empty_output_error(stats, max_tokens)
         save_section(section_id, title, text, status="review")
         return {"text": text, "section_id": section_id}
 
-    return gen(), on_done
+    return gen(), on_done, activity
 
 
 @router.post("/rewrite")
@@ -166,8 +182,8 @@ async def rewrite(body: DraftIn, request: Request):
     sec = await run_in_threadpool(load_section, body.section_id)
     if not sec:
         raise HTTPException(status_code=404, detail="No draft to rewrite")
-    token_iter, on_done = await run_in_threadpool(_build_rewrite_iter, body.section_id, body.instructions)
-    return stream_tokens(token_iter, on_done, request)
+    token_iter, on_done, activity = await run_in_threadpool(_build_rewrite_iter, body.section_id, body.instructions)
+    return stream_tokens(token_iter, on_done, request, activity=activity)
 
 
 class VersionIn(BaseModel):

@@ -217,7 +217,7 @@
         <div class="card-title editor-title">
           <span class="editor-section-name" x-text="(sections.find(s=>s.id===current)||{}).title || 'No section selected'"></span>
           <span x-show="current" class="badge" title="Words written vs. target for this section" x-text="targetWords() ? (wordCount() + ' / ' + targetWords() + ' words') : (wordCount() + ' words')"></span>
-          <span x-show="streaming" class="badge badge-warning badge-pulse">generating…</span>
+          <span x-show="streaming" class="badge badge-warning badge-pulse" title="A thinking model reasons before it writes; nothing is shown during that phase" x-text="activity.label() || 'generating…'"></span>
         </div>
       </div>
       <div class="editor-toolbar">
@@ -271,6 +271,7 @@
               <span x-show="m.role==='user'" class="msg-usertext" x-text="m.text"></span>
               <div x-show="m.role==='assistant' && m.text" class="msg-md" x-html="renderMd(m.text)"></div>
               <div class="typing" x-show="m.role==='assistant' && !m.text && streaming && i===messages.length-1"><span></span><span></span><span></span></div>
+              <div class="msg-meta" x-show="m.role==='assistant' && !m.text && streaming && i===messages.length-1" x-text="activity.label()"></div>
               <div class="msg-meta" x-show="m.role==='assistant' && m.meta && m.text" x-text="m.meta.model + (m.meta.tps ? ' · '+m.meta.tps+' tok/s' : '') + (m.meta.tokens ? ' · '+m.meta.tokens+' tokens' : '')"></div>
             </div>
           </div>

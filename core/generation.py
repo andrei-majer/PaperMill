@@ -452,23 +452,58 @@ def rewrite_section(
 # ── Streaming generation ──────────────────────────────────────────────────
 
 def _generate_stream(model: str, system: str, messages: list[dict], max_tokens: int = 4096,
-                     stats: dict | None = None) -> Iterator[str]:
+                     stats: dict | None = None, on_activity=None) -> Iterator[str]:
     """Yield text deltas from the configured provider. Additive; does not touch _generate.
 
     If ``stats`` is provided, the streamer fills it with inference telemetry where
-    the provider exposes it: ``tokens`` (completion token count) and, for Ollama,
-    ``eval_ns`` (generation duration in nanoseconds, for exact tok/s).
+    the provider exposes it: ``tokens`` (completion token count), for Ollama
+    ``eval_ns`` (generation duration in nanoseconds, for exact tok/s), and
+    ``reasoning_chars`` (size of a thinking model's reasoning trace, if any).
+
+    ``on_activity(payload)`` is called while nothing visible is happening: a thinking
+    model streams its reasoning trace first (``reasoning_content`` on OpenAI-compatible
+    servers, ``message.thinking`` on Ollama), which is not part of the answer and is
+    never yielded — without this hook the UI shows "generating…" with no movement for
+    minutes. Payloads: ``{"phase": "thinking", "reasoning_chars": n}`` (throttled) and
+    ``{"phase": "writing"}`` once the first answer token arrives.
     """
     provider = config.LLM_PROVIDER
     if provider == "ollama":
-        return _stream_ollama(model, system, messages, max_tokens, stats)
+        return _stream_ollama(model, system, messages, max_tokens, stats, on_activity)
     if provider == "claude":
         return _stream_claude(model, system, messages, max_tokens, stats)
     # openai, openrouter, lmstudio are OpenAI-compatible
-    return _stream_openai_compat(model, system, messages, max_tokens, stats)
+    return _stream_openai_compat(model, system, messages, max_tokens, stats, on_activity)
 
 
-def _stream_ollama(model, system, messages, max_tokens, stats=None) -> Iterator[str]:
+class _ActivityReporter:
+    """Turns raw reasoning/content deltas into throttled on_activity calls."""
+
+    _INTERVAL = 0.5  # seconds between "thinking" updates
+
+    def __init__(self, on_activity, stats):
+        self._cb = on_activity
+        self._stats = stats
+        self.reasoning_chars = 0
+        self._last = 0.0
+        self._writing = False
+
+    def reasoning(self, text: str) -> None:
+        self.reasoning_chars += len(text)
+        if self._stats is not None:
+            self._stats["reasoning_chars"] = self.reasoning_chars
+        now = time.monotonic()
+        if self._cb and not self._writing and now - self._last >= self._INTERVAL:
+            self._last = now
+            self._cb({"phase": "thinking", "reasoning_chars": self.reasoning_chars})
+
+    def content(self) -> None:
+        if self._cb and not self._writing:
+            self._writing = True
+            self._cb({"phase": "writing", "reasoning_chars": self.reasoning_chars})
+
+
+def _stream_ollama(model, system, messages, max_tokens, stats=None, on_activity=None) -> Iterator[str]:
     payload = json.dumps({
         "model": model, "stream": True,
         "messages": [{"role": "system", "content": system}] + messages,
@@ -476,14 +511,20 @@ def _stream_ollama(model, system, messages, max_tokens, stats=None) -> Iterator[
     }).encode()
     url = config.OLLAMA_URL.rstrip("/") + "/api/chat"
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+    activity = _ActivityReporter(on_activity, stats)
     with urllib.request.urlopen(req, timeout=300) as resp:
         for raw in resp:
             line = raw.decode().strip()
             if not line:
                 continue
             obj = json.loads(line)
-            piece = (obj.get("message") or {}).get("content", "")
+            msg = obj.get("message") or {}
+            thinking = msg.get("thinking")
+            if thinking:
+                activity.reasoning(thinking)
+            piece = msg.get("content", "")
             if piece:
+                activity.content()
                 yield piece
             if obj.get("done"):
                 if stats is not None:
@@ -501,18 +542,30 @@ def _openai_client():
     return OpenAI(api_key=config.OPENAI_API_KEY, base_url=(config.OPENAI_BASE_URL or None))
 
 
-def _stream_openai_compat(model, system, messages, max_tokens, stats=None) -> Iterator[str]:
+def _stream_openai_compat(model, system, messages, max_tokens, stats=None, on_activity=None) -> Iterator[str]:
     client = _openai_client()
     stream = client.chat.completions.create(
         model=model, max_tokens=max_tokens, stream=True,
         messages=[{"role": "system", "content": system}] + messages,
     )
+    activity = _ActivityReporter(on_activity, stats)
     for chunk in stream:
         if not chunk.choices:
             continue
-        piece = chunk.choices[0].delta.content
+        choice = chunk.choices[0]
+        delta = choice.delta
+        # DeepSeek and llama.cpp put the thinking trace in a non-standard delta field.
+        reasoning = getattr(delta, "reasoning_content", None)
+        if reasoning is None:
+            reasoning = (getattr(delta, "model_extra", None) or {}).get("reasoning_content")
+        if reasoning:
+            activity.reasoning(reasoning)
+        piece = delta.content
         if piece:
+            activity.content()
             yield piece
+        if getattr(choice, "finish_reason", None) and stats is not None:
+            stats["finish_reason"] = choice.finish_reason
 
 
 def _stream_claude(model, system, messages, max_tokens, stats=None) -> Iterator[str]:

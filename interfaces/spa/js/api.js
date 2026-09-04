@@ -65,11 +65,13 @@ window.API = {
     }
   }
 
-  window.API.streamTokens = async function(path, body, {onToken, onDone, onError, signal} = {}) {
+  window.API.streamTokens = async function(path, body, {onToken, onActivity, onDone, onError, signal} = {}) {
     try {
       const res = await fetch(path, {method:'POST', headers:_sseHeaders(), body: JSON.stringify(body), signal});
       await _consume(res, (e) => {
         if (e.event === 'token' && onToken) onToken(e.data.t || '');
+        // 'activity' = progress that is not answer text (a thinking model's reasoning phase).
+        else if (e.event === 'activity' && onActivity) onActivity(e.data || {});
         else if (e.event === 'done' && onDone) onDone(e.data);
         else if (e.event === 'error' && onError) onError(e.data && e.data.message);
       });
@@ -88,4 +90,29 @@ window.API = {
   };
 
   function _sseHeaders() { return {'X-API-Token': Alpine.store('app').token, 'Content-Type':'application/json'}; }
+
+  // Shared "what is the model doing right now" tracker for streaming views.
+  // Phases: waiting (request sent, nothing back yet) → thinking (reasoning trace
+  // arriving, not shown) → writing (answer tokens arriving). Ticks once a second so
+  // the elapsed counter moves even when the model is silent.
+  window.API.activityTracker = function() {
+    return {
+      phase: null, reasoningChars: 0, started: 0, elapsed: 0, _timer: null,
+      start() { this.phase = 'waiting'; this.reasoningChars = 0; this.started = Date.now(); this.elapsed = 0;
+                this._timer = setInterval(() => { this.elapsed = Math.round((Date.now() - this.started) / 1000); }, 1000); },
+      update(a) { if (a.phase) this.phase = a.phase; if (a.reasoning_chars != null) this.reasoningChars = a.reasoning_chars; },
+      token() { if (this.phase !== 'writing') this.phase = 'writing'; },
+      stop() { if (this._timer) clearInterval(this._timer); this._timer = null; this.phase = null; },
+      label() {
+        if (!this.phase) return '';
+        const t = this.elapsed + 's';
+        if (this.phase === 'waiting') return 'waiting for model… ' + t;
+        if (this.phase === 'thinking') {
+          const k = this.reasoningChars >= 1000 ? (this.reasoningChars / 1000).toFixed(1) + 'k' : String(this.reasoningChars);
+          return 'thinking… ' + t + ' · ' + k + ' chars of reasoning';
+        }
+        return 'writing… ' + t;
+      },
+    };
+  };
 })();

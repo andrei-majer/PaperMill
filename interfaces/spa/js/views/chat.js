@@ -2,6 +2,7 @@ document.addEventListener('alpine:init', () => {
   Alpine.data('chatView', () => ({
     messages: [], input: '', mode: 'vector', streaming: false, chunks: [], _abort: null,
     scopeCount: 0, showChunks: false,
+    activity: API.activityTracker(),
     modes: [{v:'vector', l:'Vector'}, {v:'tree', l:'Tree'}, {v:'wiki', l:'Wiki'}],
     suggestions: [
       'Summarize the key findings across my sources.',
@@ -28,14 +29,16 @@ document.addEventListener('alpine:init', () => {
       this.input=''; this.streaming=true; this._abort = new AbortController();
       if (this.$refs.input) this.$refs.input.style.height = 'auto';
       this._icons(); this._scroll();
+      this.activity.start();
       API.streamTokens('/api/chat', {question:q, mode:this.mode}, {
         signal: this._abort.signal,
-        onToken: t => { this.messages[idx].text += t; this._scroll(); },
-        onDone: (meta) => { this.streaming=false; if (meta) this.messages[idx].meta = meta; this._icons(); },
-        onError: m => { this.streaming=false; this.$store.app.notify('error', m); },
+        onToken: t => { this.activity.token(); this.messages[idx].text += t; this._scroll(); },
+        onActivity: a => this.activity.update(a),
+        onDone: (meta) => { this.streaming=false; this.activity.stop(); if (meta) this.messages[idx].meta = meta; this._icons(); },
+        onError: m => { this.streaming=false; this.activity.stop(); this.$store.app.notify('error', m); },
       });
     },
-    stop() { if (this._abort) this._abort.abort(); this.streaming=false; },
+    stop() { if (this._abort) this._abort.abort(); this.streaming=false; this.activity.stop(); },
     async inspect() {
       const q = this.input.trim();
       if (!q) { this.$store.app.notify('error', 'Type a question to inspect its retrieval'); return; }

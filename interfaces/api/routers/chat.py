@@ -4,9 +4,11 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from interfaces.api.deps import require_token
-from interfaces.api.streaming import stream_tokens
+from interfaces.api.streaming import stream_tokens, ActivityChannel, empty_output_error
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+
+_CHAT_MAX_TOKENS = 4096
 
 
 class ChatIn(BaseModel):
@@ -37,10 +39,12 @@ def _build_chat_iter(question: str, mode: str):
     model = _get_model("draft")
     provider = config.LLM_PROVIDER
     acc, stats, timing = [], {}, {}
+    activity = ActivityChannel()
 
     def gen():
         for piece in _generate_stream(model, get_prompt("chat_system_prompt"),
-                                      [{"role": "user", "content": user}], max_tokens=4096, stats=stats):
+                                      [{"role": "user", "content": user}], max_tokens=_CHAT_MAX_TOKENS,
+                                      stats=stats, on_activity=activity.emit):
             if "t0" not in timing:
                 timing["t0"] = time.monotonic()
             acc.append(piece); yield piece
@@ -48,6 +52,8 @@ def _build_chat_iter(question: str, mode: str):
 
     def done():
         text = "".join(acc)
+        if not text.strip():
+            raise empty_output_error(stats, _CHAT_MAX_TOKENS)
         tokens = stats.get("tokens")
         exact = tokens is not None
         if not exact:                                   # provider gave no count — rough estimate
@@ -63,10 +69,10 @@ def _build_chat_iter(question: str, mode: str):
             tps = None
         return {"text": text, "model": f"{provider}/{model}", "tokens": tokens, "tps": tps, "exact": exact}
 
-    return gen(), done
+    return gen(), done, activity
 
 
 @router.post("/chat")
 async def chat(body: ChatIn, request: Request):
-    token_iter, on_done = await run_in_threadpool(_build_chat_iter, body.question, body.mode)
-    return stream_tokens(token_iter, on_done, request)
+    token_iter, on_done, activity = await run_in_threadpool(_build_chat_iter, body.question, body.mode)
+    return stream_tokens(token_iter, on_done, request, activity=activity)
