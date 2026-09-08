@@ -17,3 +17,25 @@ def test_export_docx(monkeypatch, tmp_path):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/vnd.openxmlformats")
     assert r.content.startswith(b"PK")
+
+
+def test_concurrent_exports_get_distinct_temp_files(monkeypatch):
+    """A fixed temp filename let one export overwrite another's document."""
+    monkeypatch.setattr(config, "API_TOKEN", "t0ken")
+    from core import docexport
+    seen = []
+
+    def fake_export(out: Path, section_ids=None) -> Path:
+        seen.append(Path(out))
+        out.write_bytes(b"PK" + str(len(seen)).encode())
+        return out
+
+    monkeypatch.setattr(docexport, "export_full_paper", fake_export)
+    c = TestClient(create_app())
+    first = c.post("/api/export/docx", headers=H)
+    second = c.post("/api/export/docx", headers=H)
+
+    assert len(set(seen)) == 2, "both exports shared one temp path"
+    assert first.content != second.content
+    for path in seen:
+        assert not path.exists(), "temp export file was not cleaned up"
