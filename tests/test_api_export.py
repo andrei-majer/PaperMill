@@ -39,3 +39,22 @@ def test_concurrent_exports_get_distinct_temp_files(monkeypatch):
     assert first.content != second.content
     for path in seen:
         assert not path.exists(), "temp export file was not cleaned up"
+
+
+def test_failed_export_does_not_orphan_its_temp_file(monkeypatch):
+    """mkstemp creates the file up front; the cleanup BackgroundTask only runs
+    on a sent response, so a raising export must unlink it itself."""
+    monkeypatch.setattr(config, "API_TOKEN", "t0ken")
+    from core import docexport
+    seen = []
+
+    def boom(out: Path, section_ids=None):
+        seen.append(Path(out))
+        raise RuntimeError("export blew up")
+
+    monkeypatch.setattr(docexport, "export_full_paper", boom)
+    c = TestClient(create_app(), raise_server_exceptions=False)
+    r = c.post("/api/export/docx", headers=H)
+
+    assert r.status_code >= 500
+    assert seen and not seen[0].exists(), "temp file left behind after a failed export"

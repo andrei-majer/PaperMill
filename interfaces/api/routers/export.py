@@ -25,6 +25,12 @@ async def export_docx(body: ExportIn | None = None):
     os.close(fd)
     out = Path(tmp)
     section_ids = body.section_ids if body else None
-    await run_in_threadpool(export_full_paper, out, section_ids)
+    try:
+        await run_in_threadpool(export_full_paper, out, section_ids)
+    except BaseException:
+        # The BackgroundTask below only runs once a response is sent, so a
+        # failed export would orphan its temp file in %TEMP% — one per attempt.
+        out.unlink(missing_ok=True)
+        raise
     return FileResponse(str(out), media_type=_DOCX_MIME, filename="paper.docx",
                         background=BackgroundTask(out.unlink, missing_ok=True))
