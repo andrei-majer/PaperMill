@@ -98,9 +98,14 @@ switch ($Accelerator) {
 Step 'Installing requirements.txt...'
 & $venvPy -m pip install -r (Join-Path $root 'requirements.txt')
 
+# pytest is a dev-only dependency, so it is not in requirements.txt (which feeds
+# the hash-pinned lock file). run_papermill.sh installs it the same way.
+Step 'Installing pytest for the test suite...'
+& $venvPy -m pip install pytest
+
 # 6. Verify --------------------------------------------------------------------
 Step 'Verifying PyTorch...'
 & $venvPy -c "import torch; print('torch', torch.__version__); print('cuda available:', torch.cuda.is_available()); print('xpu available:', bool(getattr(torch, 'xpu', None)) and torch.xpu.is_available())"
 
 Step 'Done. Launch the app with:'
-Write-Host "    $venvPy run_streamlit.py" -ForegroundColor Green
+Write-Host "    $venvPy run_api.py" -ForegroundColor Green
