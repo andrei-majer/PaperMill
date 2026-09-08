@@ -25,8 +25,27 @@ logger = logging.getLogger(__name__)
 _COMPILE_LOCK = threading.RLock()
 
 
+def _safe_doc_name(pdf_name: str) -> str:
+    """Return ``pdf_name`` if it is a single safe path component.
+
+    Wiki paths are built by joining a source name onto PDF_DIR / the wiki dirs,
+    and that name arrives over the API (POST /api/wiki/compile). A name holding
+    a separator or ``..`` would read PDFs and write pages outside those trees.
+    The API layer validates too; this is the last line, so every filesystem
+    helper below funnels through it. Raises ValueError (core has no HTTP layer).
+    """
+    raw = pdf_name or ""
+    if not raw or raw != Path(raw).name or raw.startswith(".") or "\x00" in raw:
+        raise ValueError(f"unsafe source name: {pdf_name!r}")
+    return raw
+
+
 def _extraction_path(pdf_name: str) -> Path:
-    return config.WIKI_EXTRACTIONS_DIR / f"{pdf_name}_extract.json"
+    return config.WIKI_EXTRACTIONS_DIR / f"{_safe_doc_name(pdf_name)}_extract.json"
+
+
+def _doc_page_path(pdf_name: str) -> Path:
+    return config.WIKI_DOCS_DIR / f"{_safe_doc_name(pdf_name)}.md"
 
 
 def load_extraction(pdf_name: str) -> dict | None:
@@ -106,7 +125,7 @@ def _load_doc_text_chunks(pdf_name: str) -> list[tuple[int, int, str]]:
     Returns [] (never raises) for a missing or unreadable PDF so one bad source
     can't abort a corpus-wide compile.
     """
-    pdf_path = config.PDF_DIR / pdf_name
+    pdf_path = config.PDF_DIR / _safe_doc_name(pdf_name)
     if not pdf_path.exists():
         logger.warning("PDF missing for %s; skipping extraction", pdf_name)
         return []
@@ -394,7 +413,7 @@ def build_wiki(only_slugs: set[str] | None = None) -> dict:
             pdf = ex["pdf_name"]
             if only_slugs is not None and f"doc/{pdf}" not in only_slugs:
                 continue
-            _write_page(config.WIKI_DOCS_DIR / f"{pdf}.md", pdf, ex.get("summary", ""), [])
+            _write_page(_doc_page_path(pdf), pdf, ex.get("summary", ""), [])
 
         _build_contradictions(contradiction_items, manifest)
         wm.save_manifest(manifest)
@@ -455,7 +474,7 @@ def purge_doc(pdf_name: str) -> set[str]:
         path = _extraction_path(pdf_name)
         if path.exists():
             path.unlink()
-        doc_page = config.WIKI_DOCS_DIR / f"{pdf_name}.md"
+        doc_page = _doc_page_path(pdf_name)
         if doc_page.exists():
             doc_page.unlink()
         manifest = wm.load_manifest()

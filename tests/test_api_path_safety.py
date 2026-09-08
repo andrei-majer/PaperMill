@@ -80,3 +80,27 @@ def test_safe_page_path_docs_requires_dir(tmp_path):
     with pytest.raises(Exception):
         safe_page_path("docs", "a.pdf",
                        concepts_dir=tmp_path / "c", entities_dir=tmp_path / "e")
+
+
+def test_wiki_compile_doc_rejects_traversal(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "PDF_DIR", tmp_path)
+    c = _client(monkeypatch)
+    r = c.post("/api/wiki/compile", json={"scope": "doc", "name": "../../secret.pdf"}, headers=H)
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("bad", ["../x.pdf", "a/b.pdf", r"..\x.pdf", "x\x00.pdf", "..", ".hidden", ""])
+def test_wiki_compile_core_rejects_traversal(bad):
+    """Defence in depth: core rejects an unsafe name even without the API layer."""
+    from core import wiki_compile
+    with pytest.raises(ValueError):
+        wiki_compile._safe_doc_name(bad)
+    with pytest.raises(ValueError):
+        wiki_compile._extraction_path(bad)
+    with pytest.raises(ValueError):
+        wiki_compile._doc_page_path(bad)
+
+
+def test_wiki_compile_core_allows_plain_name():
+    from core import wiki_compile
+    assert wiki_compile._safe_doc_name("NIS2 vs DORA.pdf") == "NIS2 vs DORA.pdf"

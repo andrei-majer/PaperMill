@@ -17,12 +17,15 @@ class CompileIn(BaseModel):
 
 @router.post("/compile")
 async def compile_wiki(body: CompileIn):
+    import config
     from core import wiki_compile
+    from interfaces.api.safety import safe_name
     if body.scope == "doc":
         if not body.name:
             raise HTTPException(status_code=400, detail="scope=doc requires name")
+        name = safe_name(body.name, config.PDF_DIR)
         def work(progress_callback=None):
-            return wiki_compile.incremental_update(body.name)
+            return wiki_compile.incremental_update(name)
     else:
         def work(progress_callback=None):
             return wiki_compile.compile_all()
