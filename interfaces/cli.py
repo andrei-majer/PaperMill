@@ -90,7 +90,7 @@ Commands:
   /wiki compile [--full|<pdf>]  Compile wiki (full build or update one PDF)
   /wiki list             List compiled wiki pages
   /wiki show <kind/slug> Print a wiki page
-  /mode [vector|tree]    Show or set retrieval mode
+  /mode [vector|tree|wiki] Show or set retrieval mode
   /clear-history         Clear chat history (file + in-memory)
   /help                  Show this help
   /quit                  Exit
@@ -400,6 +400,9 @@ def _search_with_mode(query: str, top_k: int = 8) -> list[dict]:
     """Search using the current retrieval mode."""
     if _retrieval_mode == "tree":
         return tree_search(query)
+    if _retrieval_mode == "wiki":
+        from core.wiki_retrieval import wiki_search
+        return wiki_search(query)
     return search(query, top_k=top_k)
 
 
@@ -500,12 +503,17 @@ def cmd_mode(args: str):
     if not mode:
         print(f"Current retrieval mode: {_retrieval_mode}")
         return
-    if mode not in ("vector", "tree"):
-        print("Usage: /mode [vector|tree]")
+    if mode not in ("vector", "tree", "wiki"):
+        print("Usage: /mode [vector|tree|wiki]")
         return
     if mode == "tree" and not list_tree_indexed_sources():
         print("No tree-indexed sources. Build one first with /tree-build <name>")
         return
+    if mode == "wiki":
+        from core import wiki_manifest as wm
+        if not wm.load_manifest().get("pages"):
+            print("No wiki pages compiled yet. Build one first with /wiki compile")
+            return
     _retrieval_mode = mode
     print(f"Retrieval mode set to: {_retrieval_mode}")
 
