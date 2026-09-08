@@ -662,11 +662,11 @@ def quarantine_release(file_hash: str) -> Path:
     if not quarantine_path.exists():
         raise FileNotFoundError(f"File not found in quarantine: {filename}")
 
-    from config import PDF_DIR, DATA_DIR
+    from config import PDF_DIR, IMAGE_DIR
     if quarantine_path.suffix.lower() == ".pdf":
         dest = PDF_DIR / filename
     else:
-        dest = DATA_DIR / "images" / filename
+        dest = IMAGE_DIR / filename
 
     shutil.move(str(quarantine_path), str(dest))
     add_to_allowlist(file_hash, filename, "Released from quarantine by user")
@@ -688,11 +688,11 @@ def release_quarantined_by_name(filename: str) -> Path:
 
     file_hash = compute_file_hash(quarantine_path)
 
-    from config import PDF_DIR, DATA_DIR
+    from config import PDF_DIR, IMAGE_DIR
     if quarantine_path.suffix.lower() == ".pdf":
         dest = PDF_DIR / quarantine_path.name
     else:
-        dest = DATA_DIR / "images" / quarantine_path.name
+        dest = IMAGE_DIR / quarantine_path.name
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     shutil.move(str(quarantine_path), str(dest))

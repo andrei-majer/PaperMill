@@ -7,6 +7,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_ROOT / "data"
 PDF_DIR = DATA_DIR / "pdfs"
+IMAGE_DIR = DATA_DIR / "images"
 LANCEDB_DIR = Path.home() / ".claude" / "lancedb" / "paper-assistant"
 VERSIONS_DIR = PROJECT_ROOT / "versions"
 SECTIONS_DIR = PROJECT_ROOT / "paper_sections"
@@ -130,7 +131,7 @@ API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
 API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
 
 # Ensure directories exist
-for d in (PDF_DIR, LANCEDB_DIR, VERSIONS_DIR, SECTIONS_DIR, TREE_INDEX_DIR,
+for d in (PDF_DIR, IMAGE_DIR, LANCEDB_DIR, VERSIONS_DIR, SECTIONS_DIR, TREE_INDEX_DIR,
           WIKI_DIR, WIKI_EXTRACTIONS_DIR, WIKI_CONCEPTS_DIR, WIKI_ENTITIES_DIR, WIKI_DOCS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 

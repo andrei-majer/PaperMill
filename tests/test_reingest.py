@@ -52,7 +52,7 @@ def test_reingest_wipes_and_reingests(tmp_path, monkeypatch):
     # Mock embedder to avoid loading real model
     mock_vecs = [[0.1] * 1024] * 10  # enough for any chunk count
     with patch("core.embedder.detect_and_save_dim", return_value=1024):
-        with patch("core.embedder.embed_passages", return_value=mock_vecs[:2]):
+        with patch("core.ingestion.embed_passages", return_value=mock_vecs[:2]):
             from core.ingestion import reingest_all
             result = reingest_all()
 
@@ -95,7 +95,7 @@ def test_reingest_progress_callback(tmp_path, monkeypatch):
 
     mock_vecs = [[0.1] * 1024] * 10
     with patch("core.embedder.detect_and_save_dim", return_value=1024):
-        with patch("core.embedder.embed_passages", return_value=mock_vecs[:2]):
+        with patch("core.ingestion.embed_passages", return_value=mock_vecs[:2]):
             from core.ingestion import reingest_all
             reingest_all(progress_callback=track_progress)
 
@@ -134,7 +134,7 @@ def test_reingest_failed_pdfs_dont_block_others(tmp_path, monkeypatch):
 
     mock_vecs = [[0.1] * 1024] * 10
     with patch("core.embedder.detect_and_save_dim", return_value=1024):
-        with patch("core.embedder.embed_passages", return_value=mock_vecs[:2]):
+        with patch("core.ingestion.embed_passages", return_value=mock_vecs[:2]):
             from core.ingestion import reingest_all
             result = reingest_all()
 
@@ -179,3 +179,31 @@ def test_reingest_updates_last_embedding_model(tmp_path, monkeypatch):
     import json
     saved = json.loads(settings_path.read_text(encoding="utf-8"))
     assert saved["last_embedding_model"] == "ollama:nomic-embed-text"
+
+
+def test_reingest_includes_images(tmp_path, monkeypatch):
+    """Images live in IMAGE_DIR and must be rebuilt too — the wipe drops their chunks."""
+    import config
+    import core.ingestion as ingestion
+    import core.image_ingestion as image_ingestion
+
+    pdf_dir = tmp_path / "pdfs"; pdf_dir.mkdir()
+    img_dir = tmp_path / "images"; img_dir.mkdir()
+    monkeypatch.setattr(config, "PDF_DIR", pdf_dir)
+    monkeypatch.setattr(config, "IMAGE_DIR", img_dir)
+    monkeypatch.setattr(config, "SETTINGS_PATH", tmp_path / "settings.json")
+
+    (pdf_dir / "a.pdf").write_bytes(b"x")
+    (img_dir / "fig1.png").write_bytes(b"x")
+    (img_dir / "notes.txt").write_bytes(b"x")   # non-image: ignored
+
+    seen = []
+    monkeypatch.setattr(ingestion, "ingest_pdf", lambda p, force=False: seen.append(p.name) or 1)
+    monkeypatch.setattr(image_ingestion, "ingest_image", lambda p, force=False: seen.append(p.name) or 1)
+    monkeypatch.setattr("core.db.wipe_table", lambda: None)
+    monkeypatch.setattr("core.embedder.detect_and_save_dim", lambda: 1024)
+
+    result = ingestion.reingest_all()
+
+    assert seen == ["a.pdf", "fig1.png"]
+    assert result["ingested"] == 2

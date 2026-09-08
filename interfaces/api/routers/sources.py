@@ -30,7 +30,7 @@ async def list_sources():
     for n in names:
         kind = "image" if Path(n).suffix.lower() in _IMAGE_EXTS else "pdf"
         added = None  # file mtime — PDFs live in PDF_DIR, images in data/images
-        for base in (config.PDF_DIR, config.DATA_DIR / "images"):
+        for base in (config.PDF_DIR, config.IMAGE_DIR):
             fp = base / n
             if fp.exists():
                 added = datetime.fromtimestamp(fp.stat().st_mtime, tz=timezone.utc).isoformat()
@@ -45,10 +45,18 @@ async def list_sources():
     return out
 
 
-def _save_uploads(files: list[UploadFile]) -> list[Path]:
+def _save_uploads(files: list[UploadFile], dest_dir: Path) -> list[Path]:
+    """Save uploads into ``dest_dir``.
+
+    PDFs and images live in separate directories (PDF_DIR / IMAGE_DIR) because
+    reingest_all() rebuilds the vector store by walking both — dropping an image
+    into PDF_DIR made it invisible to the *.pdf glob, so a re-ingest silently
+    lost its chunks.
+    """
     saved = []
+    dest_dir.mkdir(parents=True, exist_ok=True)
     for f in files:
-        name = safe_name(f.filename, config.PDF_DIR)
+        name = safe_name(f.filename, dest_dir)
         # Rewind first: if the upload stream's position isn't at 0, read() returns
         # empty bytes — a 0-byte file whose hash is the empty-string SHA-256 and
         # which then fails the scanner fail-closed. Seek defends against that.
@@ -61,7 +69,7 @@ def _save_uploads(files: list[UploadFile]) -> list[Path]:
             raise HTTPException(status_code=400, detail=f"{name} is empty or could not be read")
         if len(data) > _MAX_BYTES:
             raise HTTPException(status_code=413, detail=f"{name} exceeds size limit")
-        dest = config.PDF_DIR / name
+        dest = dest_dir / name
         # flush + fsync so the bytes are durably on disk before ingest re-reads the
         # file to hash it. The workspace lives in OneDrive, where a plain close can
         # race the sync layer and expose a partial/empty file to the hasher.
@@ -75,7 +83,7 @@ def _save_uploads(files: list[UploadFile]) -> list[Path]:
 
 @router.post("/ingest")
 async def ingest(files: list[UploadFile] = File(...)):
-    paths = _save_uploads(files)
+    paths = _save_uploads(files, config.PDF_DIR)
     from core.ingestion import ingest_pdf
 
     def work(progress_callback=None):
@@ -93,7 +101,7 @@ async def ingest(files: list[UploadFile] = File(...)):
 
 @router.post("/ingest-images")
 async def ingest_images(files: list[UploadFile] = File(...)):
-    paths = _save_uploads(files)
+    paths = _save_uploads(files, config.IMAGE_DIR)
     from core.image_ingestion import ingest_image
 
     def work(progress_callback=None):

@@ -39,7 +39,7 @@ def reset_content() -> dict:
     # Directory-backed stores
     for label, directory in (
         ("sources", config.PDF_DIR),
-        ("images", config.DATA_DIR / "images"),
+        ("images", config.IMAGE_DIR),
         ("tree indexes", config.TREE_INDEX_DIR),
         ("section drafts", config.SECTIONS_DIR),
         ("wiki", config.WIKI_DIR),

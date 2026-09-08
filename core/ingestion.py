@@ -424,7 +424,11 @@ def ingest_pdf(pdf_path: Path, force: bool = False) -> int:
 
 
 def reingest_all(progress_callback=None) -> dict:
-    """Wipe vector DB and re-ingest all PDFs from data/pdfs/.
+    """Wipe vector DB and re-ingest every source — PDFs from data/pdfs/ and
+    images from data/images/.
+
+    Images are included because the wipe removes their chunks too; a PDF-only
+    rebuild left every uploaded image silently unsearchable.
 
     Args:
         progress_callback: Optional callable(current, total, filename) for progress.
@@ -433,6 +437,7 @@ def reingest_all(progress_callback=None) -> dict:
     """
     from core.db import wipe_table
     from core.embedder import detect_and_save_dim
+    from core.image_ingestion import ingest_image, IMAGE_EXTENSIONS
 
     # Detect and persist embedding dimension before wiping
     detect_and_save_dim()
@@ -440,22 +445,27 @@ def reingest_all(progress_callback=None) -> dict:
     wipe_table()
 
     pdf_files = sorted(config.PDF_DIR.glob("*.pdf"))
-    total = len(pdf_files)
+    image_files = sorted(
+        f for f in config.IMAGE_DIR.glob("*")
+        if f.is_file() and f.suffix.lower() in IMAGE_EXTENSIONS
+    ) if config.IMAGE_DIR.is_dir() else []
+    sources = [(p, ingest_pdf) for p in pdf_files] + [(p, ingest_image) for p in image_files]
+    total = len(sources)
     ingested = 0
     total_chunks = 0
     failed = []
 
-    for i, pdf_path in enumerate(pdf_files):
+    for i, (path, ingest) in enumerate(sources):
         if progress_callback:
-            progress_callback(i, total, pdf_path.name)
+            progress_callback(i, total, path.name)
         try:
-            count = ingest_pdf(pdf_path, force=True)
+            count = ingest(path, force=True)
             if count > 0:
                 ingested += 1
                 total_chunks += count
         except Exception as e:
-            failed.append(f"{pdf_path.name}: {e}")
-            logger.warning("Re-ingestion failed for %s: %s", pdf_path.name, e)
+            failed.append(f"{path.name}: {e}")
+            logger.warning("Re-ingestion failed for %s: %s", path.name, e)
 
     # Update last_embedding_model to current
     model_key = f"{config.EMBEDDING_PROVIDER}:{config.EMBEDDING_MODEL}"

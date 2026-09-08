@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import json
-from config import PDF_DIR, DATA_DIR, CHAT_HISTORY_PATH
+from config import PDF_DIR, IMAGE_DIR, DATA_DIR, CHAT_HISTORY_PATH
 from core.scanner import (
     load_rules, ContentBlockedError, load_scan_history,
     add_to_allowlist, remove_from_allowlist, quarantine_release, compute_file_hash,
@@ -137,7 +137,7 @@ def cmd_ingest(args: str):
 
 def cmd_ingest_images(args: str):
     """Ingest images."""
-    images_dir = Path(args.strip()) if args.strip() else DATA_DIR / "images"
+    images_dir = Path(args.strip()) if args.strip() else IMAGE_DIR
     if not images_dir.is_dir():
         print(f"Directory not found: {images_dir}")
         return
