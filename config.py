@@ -70,7 +70,7 @@ def _reload_settings() -> None:
     global OLLAMA_URL, OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL
     global OPENROUTER_DRAFT_MODEL, OPENROUTER_POLISH_MODEL
     global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
-    global API_HOST, API_PORT, API_CORS_ORIGINS, API_TOKEN
+    global API_HOST, API_PORT, API_TOKEN
     global PAPER_SOURCES
     _user_settings = _load_settings()
     PAPER_TITLE = _user_settings.get(
@@ -110,7 +110,6 @@ def _reload_settings() -> None:
     WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
     API_HOST = _user_settings.get("api_host", "127.0.0.1")
     API_PORT = _user_settings.get("api_port", 8000)
-    API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
     API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
     PAPER_SOURCES = _user_settings.get("paper_sources", [])
 
@@ -127,7 +126,6 @@ PAPER_TITLE = _user_settings.get(
 # ── API (SPA backend) ──────────────────────────────────────────────────────
 API_HOST = _user_settings.get("api_host", "127.0.0.1")
 API_PORT = _user_settings.get("api_port", 8000)
-API_CORS_ORIGINS = _user_settings.get("api_cors_origins", [])
 API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
 
 # Ensure directories exist

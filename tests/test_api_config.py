@@ -8,7 +8,6 @@ def test_api_defaults_exist(tmp_path, monkeypatch):
     assert config.API_HOST == "127.0.0.1"
     assert isinstance(config.API_PORT, int)
     assert hasattr(config, "API_TOKEN")
-    assert hasattr(config, "API_CORS_ORIGINS")
 
 
 def test_ensure_api_token_generates_and_persists(tmp_path, monkeypatch):
