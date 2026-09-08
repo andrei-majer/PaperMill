@@ -10,21 +10,45 @@ from fastapi.responses import StreamingResponse
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=2)
 _JOBS: dict[str, dict] = {}
-_QUEUES: dict[str, "asyncio.Queue"] = {}
+# One queue PER SUBSCRIBER, not per job: a single shared queue made subscribers
+# compete for messages, so whichever stream read the terminal event consumed it
+# and every other stream waited forever. Reloading the page mid-job was enough
+# to hit this — the first stream had already taken the "done".
+_SUBSCRIBERS: dict[str, list["asyncio.Queue"]] = {}
+_PUSHES: dict[str, bool] = {}
 _LOCK = threading.Lock()
 _TTL_SEC = 3600
 _MAX_JOBS = 200
+_TERMINAL = ("done", "error", "cancelled")
+_POLL_SEC = 0.25
 
 
 def _evict():
     now = time.time()
-    finished = [(jid, j) for jid, j in _JOBS.items() if j["status"] in ("done", "error", "cancelled")]
+    finished = [(jid, j) for jid, j in _JOBS.items() if j["status"] in _TERMINAL]
     for jid, j in finished:
         if now - j.get("finished_at", now) > _TTL_SEC:
-            _JOBS.pop(jid, None); _QUEUES.pop(jid, None)
+            _JOBS.pop(jid, None); _SUBSCRIBERS.pop(jid, None); _PUSHES.pop(jid, None)
     if len(_JOBS) > _MAX_JOBS:
         for jid, _ in sorted(finished, key=lambda kv: kv[1].get("finished_at", 0))[: len(_JOBS) - _MAX_JOBS]:
-            _JOBS.pop(jid, None); _QUEUES.pop(jid, None)
+            _JOBS.pop(jid, None); _SUBSCRIBERS.pop(jid, None); _PUSHES.pop(jid, None)
+
+
+def _publish(job_id: str, event: tuple) -> None:
+    """Fan an event out to every current subscriber. Runs on the event loop."""
+    for q in list(_SUBSCRIBERS.get(job_id, ())):
+        q.put_nowait(event)
+
+
+def _terminal_event(job: dict) -> tuple | None:
+    """The event a subscriber joining *after* the job finished should receive."""
+    if job["status"] == "done":
+        return ("done", job["result"])
+    if job["status"] == "error":
+        return ("error", job["error"])
+    if job["status"] == "cancelled":
+        return ("error", "cancelled")
+    return None
 
 
 def submit(fn, *args, **kwargs) -> str:
@@ -39,13 +63,22 @@ def submit(fn, *args, **kwargs) -> str:
         _evict()
         _JOBS[jid] = {"id": jid, "status": "queued", "progress": {"current": 0, "total": 0, "message": ""},
                       "result": None, "error": None, "created_at": time.time()}
-        _QUEUES[jid] = asyncio.Queue() if loop is not None else None
+        _SUBSCRIBERS[jid] = []
+        # A job submitted with no running loop (sync callers) can never push
+        # events; /events falls back to polling its snapshot rather than hanging.
+        _PUSHES[jid] = loop is not None
+
+    def emit(event):
+        if loop is None:
+            return
+        try:
+            loop.call_soon_threadsafe(_publish, jid, event)
+        except RuntimeError:
+            pass  # loop already closed (server shutting down); snapshot still holds the state
 
     def progress_callback(current, total, message=""):
         _JOBS[jid]["progress"] = {"current": current, "total": total, "message": message}
-        q = _QUEUES.get(jid)
-        if q is not None and loop is not None:
-            loop.call_soon_threadsafe(q.put_nowait, ("progress", _JOBS[jid]["progress"]))
+        emit(("progress", _JOBS[jid]["progress"]))
 
     def runner():
         if _JOBS[jid]["status"] == "cancelled":
@@ -58,9 +91,7 @@ def submit(fn, *args, **kwargs) -> str:
         except Exception as e:  # noqa: BLE001 — captured into job + SSE error
             _JOBS[jid].update(status="error", error=str(e), finished_at=time.time())
             ev = ("error", str(e))
-        q = _QUEUES.get(jid)
-        if q is not None and loop is not None:
-            loop.call_soon_threadsafe(q.put_nowait, ev)
+        emit(ev)
 
     _EXECUTOR.submit(runner)
     return jid
@@ -109,18 +140,35 @@ async def job_events(job_id: str):
         raise HTTPException(status_code=404, detail="No such job")
 
     async def gen():
-        q = _QUEUES.get(job_id)
-        # Replay current snapshot first so late subscribers see state.
-        yield sse_event("progress", _JOBS[job_id]["progress"])
-        if q is None:
-            yield sse_event("done", _JOBS[job_id].get("result"))
-            return
-        while True:
-            kind, payload = await q.get()
-            if kind == "progress":
-                yield sse_event("progress", payload)
-            else:
-                yield sse_event(kind, payload if kind == "error" else {"result": payload})
-                break
+        job = _JOBS[job_id]
+        # Register before reading the terminal state: both happen in one
+        # synchronous block on the event loop, so no event can slip through the
+        # gap between "already finished?" and "listening".
+        q: asyncio.Queue = asyncio.Queue()
+        _SUBSCRIBERS.setdefault(job_id, []).append(q)
+        try:
+            # Replay current snapshot first so late subscribers see state.
+            yield sse_event("progress", job["progress"])
+            done = _terminal_event(job)
+            last = job["progress"]
+            while done is None:
+                if _PUSHES.get(job_id, True):
+                    kind, payload = await q.get()
+                    if kind == "progress":
+                        yield sse_event("progress", payload)
+                    else:
+                        done = (kind, payload)
+                else:
+                    await asyncio.sleep(_POLL_SEC)
+                    if job["progress"] != last:
+                        last = job["progress"]
+                        yield sse_event("progress", last)
+                    done = _terminal_event(job)
+            kind, payload = done
+            yield sse_event(kind, payload if kind == "error" else {"result": payload})
+        finally:
+            subs = _SUBSCRIBERS.get(job_id)
+            if subs is not None and q in subs:
+                subs.remove(q)
 
     return StreamingResponse(gen(), media_type=SSE_MEDIA)
