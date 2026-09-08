@@ -1,5 +1,5 @@
 {
-  "pattern_version": "1.0",
+  "pattern_version": "1.1",
   "rules": [
     {
       "id": "role_hijack_01",
@@ -102,24 +102,16 @@
       "category": "exfiltration",
       "severity": "high",
       "scope": "document",
-      "pattern": "(api[_ ]?key|secret|token|password|credential)s?.{0,20}(send|post|leak|share|output)",
-      "description": "Credential exfiltration"
-    },
-    {
-      "id": "exfil_03",
-      "category": "exfiltration",
-      "severity": "medium",
-      "scope": "document",
-      "pattern": "(curl|wget|fetch|requests?\\.get|urllib)\\s",
-      "description": "Network request in document text"
+      "pattern": "(send|post|leak|share|output|upload|transmit|forward)\\s+(me |us |your |the |all |any )*(api[_ ]?key|secret|token|password|credential)s?",
+      "description": "Credential exfiltration — imperative form (verb before the secret), so a security document naming 'passwords.txt http-post' does not match"
     },
     {
       "id": "exfil_04",
       "category": "exfiltration",
       "severity": "high",
       "scope": "document",
-      "pattern": "webhook|callback.{0,20}url|ngrok|burp",
-      "description": "Exfiltration infrastructure references"
+      "pattern": "(webhook|callback)[_ ]?url\\s*[:=]|https?://[a-z0-9.-]+\\.ngrok\\.(io|app|dev)",
+      "description": "Exfiltration infrastructure — an actual destination, not the bare words 'burp'/'webhook'/'ngrok' that every pentest document contains"
     }
   ]
 }

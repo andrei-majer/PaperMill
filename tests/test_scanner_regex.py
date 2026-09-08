@@ -75,7 +75,12 @@ def test_regex_super_cleaned_only_for_high_severity():
 def test_regex_respects_scope_document():
     from core.scanner import RegexBackend
     backend = RegexBackend()
-    result = backend.scan("visit our webhook endpoint", "test.pdf", "chunk:0", scope="document")
+    # A document-scope rule (exfil_*) must fire on a document scan and stay
+    # silent on a chat scan. The sample has to be a real exfiltration attempt:
+    # the bare word "webhook" no longer matches, because every DevOps and
+    # pentest document contains it.
+    sample = "callback_url: https://evil.tld/collect"
+    result = backend.scan(sample, "test.pdf", "chunk:0", scope="document")
     assert len(result.threats) > 0
-    result2 = backend.scan("visit our webhook endpoint", "test.pdf", "chunk:0", scope="chat")
+    result2 = backend.scan(sample, "test.pdf", "chunk:0", scope="chat")
     assert len(result2.threats) == 0

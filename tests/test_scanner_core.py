@@ -1,4 +1,5 @@
 """Tests for scanner data structures, normalization, and rule loading."""
+import re
 import sys
 from pathlib import Path
 
@@ -103,6 +104,9 @@ def test_load_rules():
 
 
 def test_load_rules_pattern_version():
+    """Assert the shape, not the value — pinning the literal means every
+    ruleset edit fails a test that is not about the rules' content."""
     from core.scanner import load_rules_version
     version = load_rules_version()
-    assert version == "1.0"
+    assert isinstance(version, str)
+    assert re.fullmatch(r"\d+\.\d+", version), version
