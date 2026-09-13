@@ -59,6 +59,18 @@ def load_extraction(pdf_name: str) -> dict | None:
         return None
 
 
+def _focus_block() -> str:
+    """Render config.WIKI_FOCUS as a prompt block, or "" when unset.
+
+    Anchors extraction and page-writing to what the user says this paper is
+    about, so the model does not pull in every fact a source mentions —
+    same idea as llm_wiki's purpose.md, reusing the {paper_title} injection
+    pattern already used elsewhere (see prompts.get_prompt).
+    """
+    focus = (config.WIKI_FOCUS or "").strip()
+    return f"\n**Wiki focus:** {focus}\n" if focus else ""
+
+
 def _parse_json(text: str) -> dict | None:
     """Parse an LLM JSON reply; None unless it is a JSON *object* (every caller .get()s)."""
     t = text.strip()
@@ -203,7 +215,7 @@ def extract_doc(pdf_name: str) -> dict | None:
     for start_page, end_page, text in chunks:
         if retry_only is not None and (start_page, end_page) not in retry_only:
             continue
-        prompt = prompts.WIKI_EXTRACTION_PROMPT.format(pdf_name=pdf_name, pages_text=text)
+        prompt = prompts.WIKI_EXTRACTION_PROMPT.format(pdf_name=pdf_name, pages_text=text, focus=_focus_block())
         resp, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE), system,
                              [{"role": "user", "content": prompt}], max_tokens=_WIKI_EXTRACT_MAX_TOKENS,
                              disable_thinking=True)
@@ -384,7 +396,7 @@ def build_wiki(only_slugs: set[str] | None = None) -> dict:
                     _remove_page(kind, slug, manifest)
                     continue
                 name = manifest[kind].get(slug, {}).get("canonical_name") or items[0].get("name", slug)
-                fmt = {"name": name, "claims": _format_claims(items), "related": related_list}
+                fmt = {"name": name, "claims": _format_claims(items), "related": related_list, "focus": _focus_block()}
                 if kind == "entities":
                     fmt["etype"] = items[0].get("type", "")
                 body, _ = _generate(_get_model(config.WIKI_COMPILE_MODEL_ROLE),
@@ -442,10 +454,23 @@ def _build_contradictions(items_by_slug: dict, manifest: dict) -> None:
                         [{"role": "user", "content": prompts.WIKI_CONTRADICTION_PROMPT.format(pairs=listing)}],
                         max_tokens=1024, disable_thinking=True)
     parsed = _parse_json(text) or {}
+
+    def _fmt(c: dict) -> str:
+        return (f"- **{c.get('concept','')}**: {c.get('summary','')} "
+                f"([[doc:{c.get('a_doc','')}]] vs [[doc:{c.get('b_doc','')}]])")
+
+    # Fail-closed default: only a "high" confidence flag is asserted as fact.
+    # Anything else (low, missing, malformed) goes to Needs Review instead of
+    # being written into the main section as if the model were certain.
+    confirmed = [c for c in parsed.get("conflicts", []) if c.get("confidence") == "high"]
+    needs_review = [c for c in parsed.get("conflicts", []) if c.get("confidence") != "high"]
+
     lines = ["# Contradictions", ""]
-    for c in parsed.get("conflicts", []):
-        lines.append(f"- **{c.get('concept','')}**: {c.get('summary','')} "
-                     f"([[doc:{c.get('a_doc','')}]] vs [[doc:{c.get('b_doc','')}]])")
+    lines.extend(_fmt(c) for c in confirmed)
+    lines.extend(["", "## Needs Review",
+                  "", "_Flagged as a possible disagreement but not stated plainly enough to "
+                  "assert as fact — check the sources before treating these as contradictions._", ""])
+    lines.extend(_fmt(c) for c in needs_review)
     tmp = config.WIKI_CONTRADICTIONS_PATH.with_suffix(".md.tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(tmp, config.WIKI_CONTRADICTIONS_PATH)

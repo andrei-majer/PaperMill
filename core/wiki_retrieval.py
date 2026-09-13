@@ -17,6 +17,61 @@ logger = logging.getLogger(__name__)
 
 _SOURCE_RE = re.compile(r"-\s*\[\[doc:(?P<pdf>[^\]]+)\]\]\s*(?:pp\.\s*(?P<a>\d+)-(?P<b>\d+))?")
 _SNIPPET_RE = re.compile(r"^\s*>\s?(.*)$")
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+# Above this many pages, sending every title to the LLM selector on every query gets
+# expensive and eventually won't fit the prompt. Below it, behavior is unchanged from
+# before this existed (the full listing, same as always).
+_CANDIDATE_LIMIT = 40
+_SEED_COUNT = 10
+
+
+def _tokenize(text: str) -> set[str]:
+    return set(_WORD_RE.findall((text or "").lower()))
+
+
+def _build_edges(manifest: dict) -> dict[str, set[str]]:
+    """Pages that share a source document are linked. Reuses the doc -> slug
+    contributions already recorded by wiki_manifest.set_doc_contributions for
+    canonicalization — no extra extraction or storage needed.
+    """
+    edges: dict[str, set[str]] = {}
+    pages = manifest.get("pages", {})
+    for contrib in manifest.get("docs", {}).values():
+        keys = [k for k in
+                [f"concepts/{s}" for s in contrib.get("concepts", [])] +
+                [f"entities/{s}" for s in contrib.get("entities", [])]
+                if k in pages]
+        for a in keys:
+            for b in keys:
+                if a != b:
+                    edges.setdefault(a, set()).add(b)
+    return edges
+
+
+def _select_candidates(query: str, manifest: dict) -> dict:
+    """Narrow the page listing sent to the LLM selector once the wiki grows past
+    _CANDIDATE_LIMIT pages: a cheap keyword match seeds the search, then one hop
+    over the source-overlap graph pulls in related pages the keywords missed —
+    the same graph-expansion idea llm_wiki uses for retrieval, built from data
+    PaperMill already computes (see _build_edges).
+    """
+    pages = manifest.get("pages", {})
+    if len(pages) <= _CANDIDATE_LIMIT:
+        return pages
+
+    q_tokens = _tokenize(query)
+    ranked = sorted(pages, key=lambda k: len(q_tokens & _tokenize(pages[k].get("title", ""))), reverse=True)
+    seeds = [k for k in ranked[:_SEED_COUNT] if q_tokens & _tokenize(pages[k].get("title", ""))] or ranked[:_SEED_COUNT]
+
+    edges = _build_edges(manifest)
+    candidates = set(seeds)
+    for k in seeds:
+        candidates |= edges.get(k, set())
+    if len(candidates) > _CANDIDATE_LIMIT:
+        rank = {k: i for i, k in enumerate(ranked)}
+        candidates = set(sorted(candidates, key=lambda k: rank[k])[:_CANDIDATE_LIMIT])
+    return {k: pages[k] for k in candidates}
 
 
 def _page_path(page_key: str):
@@ -51,8 +106,9 @@ def wiki_search(query: str, source_filter: str | None = None) -> list[dict]:
     pages = manifest.get("pages", {})
     if not pages:
         return []
+    candidates = _select_candidates(query, manifest)
 
-    listing = "\n".join(f"- {key}: {meta.get('title', '')}" for key, meta in pages.items())
+    listing = "\n".join(f"- {key}: {meta.get('title', '')}" for key, meta in candidates.items())
     prompt = (f"Query: {query}\n\nWiki pages:\n{listing}\n\n"
               'Return ONLY JSON {"slugs": ["kind/slug", ...]} listing the most relevant pages (max 4).')
     # Pick-from-a-list classification, 256-token budget: with thinking on, a reasoning

@@ -69,7 +69,7 @@ def _reload_settings() -> None:
     global LMSTUDIO_URL, LMSTUDIO_DRAFT_MODEL, LMSTUDIO_POLISH_MODEL, LMSTUDIO_CONTEXT_TOKENS
     global OLLAMA_URL, OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL
     global OPENROUTER_DRAFT_MODEL, OPENROUTER_POLISH_MODEL
-    global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES
+    global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES, WIKI_FOCUS
     global API_HOST, API_PORT, API_TOKEN
     global PAPER_SOURCES
     _user_settings = _load_settings()
@@ -108,6 +108,7 @@ def _reload_settings() -> None:
     WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
     WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
     WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
+    WIKI_FOCUS = _user_settings.get("wiki_focus", "")
     API_HOST = _user_settings.get("api_host", "127.0.0.1")
     API_PORT = _user_settings.get("api_port", 8000)
     API_TOKEN = _user_settings.get("api_token", os.environ.get("API_TOKEN", ""))
@@ -157,6 +158,7 @@ DEFAULT_TOP_K = 8
 WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
 WIKI_COMPILE_MODEL_ROLE = _user_settings.get("wiki_compile_model_role", "polish")
 WIKI_MIN_SOURCES = _user_settings.get("wiki_min_sources", 2)
+WIKI_FOCUS = _user_settings.get("wiki_focus", "")
 
 # ── LLM Provider ─────────────────────────────────────────────────────────
 # "ollama", "lmstudio", "claude", "openai", or "openrouter"

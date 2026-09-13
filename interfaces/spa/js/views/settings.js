@@ -40,6 +40,7 @@ document.addEventListener('alpine:init', () => {
       'openai_api_key': 'API key for the endpoint above (OpenAI, or the compatible service set in Base URL).',
       'openrouter_api_key': 'API key from openrouter.ai.',
       'embedding_api_key': 'API key for the OpenAI embeddings endpoint.',
+      'wiki_focus': 'Optional one-sentence statement of what this paper is about, e.g. "Argues that X causes Y using evidence from Z." Given to the Wiki compiler so it extracts concepts relevant to your paper instead of everything in each source. Leave empty for no steering.',
       'wiki_auto_compile': 'Automatically compile research concepts and facts into the local Wiki.',
       'wiki_compile_model_role': 'Which model configuration to use for compiling the Wiki (draft or polish).',
       'wiki_min_sources': 'Minimum number of unique document sources required to canonicalize a Wiki concept.',
@@ -120,7 +121,7 @@ document.addEventListener('alpine:init', () => {
       'paper_title',
       'llm_provider', 'ollama_url', ...SETTINGS_ALL_PROVIDER_FIELDS,
       'embedding_provider', 'embedding_model', 'embedding_dim', 'last_embedding_model', 'embedding_api_key',
-      'wiki_auto_compile', 'wiki_compile_model_role', 'wiki_min_sources',
+      'wiki_focus', 'wiki_auto_compile', 'wiki_compile_model_role', 'wiki_min_sources',
       'docx_font', 'docx_font_size', 'docx_line_spacing', 'docx_margin_inches',
       'api_host', 'api_port', 'api_token'
     ],

@@ -18,6 +18,7 @@ _SECRET_KEYS = {
 # only api_token) renders an empty Language Models card.
 _CONFIG_BACKED_KEYS = (
     "paper_title",
+    "wiki_focus",
     "llm_provider", "embedding_provider",
     "openai_base_url", "openai_draft_model", "openai_polish_model",
     "lmstudio_url", "lmstudio_draft_model", "lmstudio_polish_model", "lmstudio_context_tokens",

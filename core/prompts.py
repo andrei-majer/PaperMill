@@ -267,7 +267,7 @@ or bullet points, no meta-commentary about the summarization process itself.
 
 WIKI_EXTRACTION_PROMPT = """\
 You are building a knowledge base from an academic document named "{pdf_name}".
-
+{focus}
 **Document content (with page markers):**
 {pages_text}
 
@@ -316,7 +316,7 @@ Return ONLY this JSON object, no markdown fences:
 
 WIKI_CONCEPT_PAGE_PROMPT = """\
 You are writing a wiki page for the concept "{name}" by synthesizing what multiple sources say.
-
+{focus}
 **Claims from sources (each has a verbatim snippet, source, and pages):**
 {claims}
 
@@ -333,7 +333,7 @@ Return the page body in Markdown (no top-level # heading; start at prose or ## s
 
 WIKI_ENTITY_PAGE_PROMPT = """\
 You are writing a wiki page for the entity "{name}" (type: {etype}).
-
+{focus}
 **Mentions from sources (each has a verbatim snippet, source, and pages):**
 {claims}
 
@@ -355,11 +355,14 @@ You are identifying genuine disagreements between sources.
 
 **Instructions:**
 For each pair, decide whether the two stances genuinely CONFLICT (not merely differ in focus).
+Rate your confidence: "high" only when both stances are stated plainly enough that a reader
+could quote them as contradicting each other; use "low" when you are inferring the conflict or
+it could just as well be a difference in scope, timing, or emphasis rather than disagreement.
 
 Return ONLY this JSON object, no markdown fences:
 {{"conflicts": [
   {{"concept": "concept name", "summary": "one sentence describing the disagreement",
-    "a_doc": "...", "b_doc": "..."}}
+    "a_doc": "...", "b_doc": "...", "confidence": "high|low"}}
 ]}}
 """
 
