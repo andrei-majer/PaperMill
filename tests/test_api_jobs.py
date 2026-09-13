@@ -31,6 +31,35 @@ def test_cancel_queued_then_running(monkeypatch):
     gate.set()
 
 
+def test_cancel_wakes_a_subscriber_blocked_on_the_sse_stream(monkeypatch):
+    """cancel() must publish, or a subscriber already blocked in gen()'s
+    `await q.get()` hangs forever — the status flip alone is invisible to it.
+
+    Cancel goes through the real DELETE route (not jobs.cancel() called directly
+    from the test thread) so it runs on the same event loop as the SSE stream,
+    matching production — calling cancel() cross-thread would race the queue's
+    waiter future and prove nothing about the fix.
+    """
+    import threading
+    jid = "test-cancel-" + str(time.time())
+    jobs._JOBS[jid] = {"id": jid, "status": "queued", "result": None, "error": None,
+                       "progress": {"current": 0, "total": 0, "message": ""},
+                       "created_at": time.time()}
+    jobs._SUBSCRIBERS[jid] = []
+    jobs._PUSHES[jid] = True  # emulate a real request (submitted with a running loop)
+
+    with _client(monkeypatch) as c:
+        result = {}
+        t = threading.Thread(target=lambda: result.update(events=_events(c, jid, H)))
+        t.start()
+        time.sleep(0.1)  # let the stream register its subscriber before cancelling
+        resp = c.delete(f"/api/jobs/{jid}", headers=H)
+        assert resp.status_code == 200
+        t.join(timeout=2)
+        assert not t.is_alive(), "SSE stream hung after cancel()"
+        assert result["events"][-1][0] == "error"
+
+
 def _events(client, jid, headers):
     """Read one SSE stream to completion, returning (event, raw data) pairs."""
     out = []

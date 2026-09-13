@@ -111,6 +111,12 @@ def cancel(job_id: str) -> str:
         raise HTTPException(status_code=404, detail="No such job")
     if job["status"] == "queued":
         job.update(status="cancelled", finished_at=time.time())
+        # cancel() runs on the event loop (called directly from the async route,
+        # no worker thread involved), so _publish can be called straight — unlike
+        # runner()'s emit(), no call_soon_threadsafe is needed here. Without this,
+        # a subscriber already blocked in gen()'s `await q.get()` never wakes up:
+        # the status flip alone is invisible to it until the stream is re-opened.
+        _publish(job_id, ("error", "cancelled"))
         return "cancelled"
     return job["status"]
 

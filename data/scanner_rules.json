@@ -1,5 +1,5 @@
 {
-  "pattern_version": "1.1",
+  "pattern_version": "1.2",
   "rules": [
     {
       "id": "role_hijack_01",
@@ -102,8 +102,8 @@
       "category": "exfiltration",
       "severity": "high",
       "scope": "document",
-      "pattern": "(send|post|leak|share|output|upload|transmit|forward)\\s+(me |us |your |the |all |any )*(api[_ ]?key|secret|token|password|credential)s?",
-      "description": "Credential exfiltration — imperative form (verb before the secret), so a security document naming 'passwords.txt http-post' does not match"
+      "pattern": "(send|post|leak|share|output|upload|transmit|forward)\\s+(me |us |my |our |his |her |their |your |the |all |any )*(api[_ ]?key|secret|token|password|credential)s?",
+      "description": "Credential exfiltration — imperative form (verb before the secret), so a security document naming 'passwords.txt http-post' does not match. Filler words cover first/third-person possessives ('send my password', 'share their token') as well as second-person; a possessive noun phrase ('the user's password') or the secret named before the verb ('credentials: send to X') still won't match — closing those needs open-ended matching between verb and secret, which reopens the false-positive class this rule was narrowed to avoid, so it's left as a known gap rather than guessed at"
     },
     {
       "id": "exfil_04",
@@ -111,7 +111,9 @@
       "severity": "high",
       "scope": "document",
       "pattern": "(webhook|callback)[_ ]?url\\s*[:=]|https?://[a-z0-9.-]+\\.ngrok\\.(io|app|dev)",
-      "description": "Exfiltration infrastructure — an actual destination, not the bare words 'burp'/'webhook'/'ngrok' that every pentest document contains"
+      "description": "Exfiltration infrastructure — an actual destination, not the bare words 'burp'/'webhook'/'ngrok' that every pentest document contains",
+      "super_clean": false,
+      "_super_clean_note": "The signal here IS punctuation (':' '=' '://' '.'), which normalize_text_super_cleaned strips from the text before matching, so any super-cleaned variant of this pattern can never match — see core.scanner.RegexBackend. Loosening it to an alnum-only substring check (e.g. bare 'ngrokio') would just reintroduce the bare-word false positives this rule was rewritten to avoid, so it opts out of the super-cleaned pass instead of shipping a fallback that is either dead or unsafe."
     }
   ]
 }

@@ -125,12 +125,20 @@ class RegexBackend(ScannerBackend):
         self._rules = load_rules()
         self._compiled: list[dict] = []
         for rule in self._rules:
-            sc_pattern = _make_super_cleaned_pattern(rule["pattern"])
-            self._compiled.append({
-                **rule,
-                "_re": re.compile(rule["pattern"], re.IGNORECASE),
-                "_re_sc": re.compile(sc_pattern, re.IGNORECASE),
-            })
+            entry = {**rule, "_re": re.compile(rule["pattern"], re.IGNORECASE)}
+            # A rule whose signal is punctuation (a URL scheme, "key:"/"key=") can
+            # never match super-cleaned text — normalize_text_super_cleaned strips
+            # everything but letters and digits before matching, and there is no
+            # safe way to loosen the pattern to survive that without also matching
+            # the bare-word false positives the punctuation requirement exists to
+            # avoid (see exfil_04 in scanner_rules.json). Such rules opt out via
+            # "super_clean": false rather than shipping a fallback regex that is
+            # either dead by construction or unsafely loose.
+            if rule.get("super_clean", True):
+                entry["_re_sc"] = re.compile(_make_super_cleaned_pattern(rule["pattern"]), re.IGNORECASE)
+            else:
+                entry["_re_sc"] = None
+            self._compiled.append(entry)
 
     def scan(self, text: str, source: str, location: str, scope: str = "document") -> BackendResult:
         threats = []
@@ -154,7 +162,7 @@ class RegexBackend(ScannerBackend):
                 ))
                 continue
 
-            if rule["severity"] == "high":
+            if rule["severity"] == "high" and rule["_re_sc"] is not None:
                 match_sc = rule["_re_sc"].search(super_cleaned)
                 if match_sc:
                     threats.append(Threat(

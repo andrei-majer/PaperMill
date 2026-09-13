@@ -462,7 +462,11 @@ def cmd_wiki_compile(args: str):
     from core import wiki_compile
     arg = args.strip()
     if arg and arg != "--full":
-        stats = wiki_compile.incremental_update(arg)
+        try:
+            stats = wiki_compile.incremental_update(arg)
+        except ValueError as e:
+            print(f"Error: {e}")
+            return
         print(f"Wiki updated for {arg}: {stats['pages_written']} page(s) written, "
               f"{stats['skipped_min_sources']} skipped (min-sources).")
         return
