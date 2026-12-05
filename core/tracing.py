@@ -269,3 +269,38 @@ def answer_trace(entry, **meta):
 
 def step(name, parent=None, **meta):
     return _span(name, parent, meta)
+
+
+# --- Explicit handles: for spans that outlive one thread (SPA streaming) ---
+
+def open_span(name, parent=None, **meta):
+    """Start a span not tied to a with-block; None when tracing is off or fails.
+
+    The caller must end it with close_span(), possibly from another thread.
+    """
+    if not enabled():
+        return None
+    try:
+        handle = _Handle(name, _sdk().start_span(name, parent=getattr(parent, "span", None)))
+        handle.set(**meta)
+        return handle
+    except Exception:
+        return None
+
+
+def close_span(handle, exc=None):
+    if handle is not None:
+        _finish(handle, exc)
+
+
+@contextlib.contextmanager
+def activate(handle):
+    """Make handle the context parent for this block (same thread only)."""
+    if handle is None:
+        yield
+        return
+    token = _current.set(handle)
+    try:
+        yield
+    finally:
+        _current.reset(token)

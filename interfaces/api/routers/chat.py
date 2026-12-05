@@ -29,20 +29,33 @@ def _retrieve(query: str, mode: str):
 def _build_chat_iter(question: str, mode: str):
     import time
     import config
-    from core.generation import _get_model, _generate_stream, get_prompt, format_chunks_as_context
-    chunks = _retrieve(question, mode)
-    user = get_prompt(
-        "chat_context_template",
-        context=format_chunks_as_context(chunks, for_chat=True) if chunks else "No reference material available.",
-        question=question,
-    )
-    model = _get_model("draft")
+    from core import tracing
+    from core.generation import (_get_model, _generate_stream, get_prompt, format_chunks_as_context,
+                                 _set_build_prompt, traced_stream)
+    # Root lives here (threadpool) so retrieval nests; traced_stream ends it later.
+    root = tracing.open_span("answer", entry="spa_chat", mode=mode)
+    try:
+        with tracing.activate(root):
+            chunks = _retrieve(question, mode)
+            with tracing.step("build_prompt") as bp:
+                context = format_chunks_as_context(chunks, for_chat=True) if chunks else "No reference material available."
+                user = get_prompt("chat_context_template", context=context, question=question)
+                system = get_prompt("chat_system_prompt")
+                if root is not None:
+                    _set_build_prompt(bp, context, system, [{"role": "user", "content": user}], _CHAT_MAX_TOKENS)
+        if root is not None:
+            root.set(prompt_template="chat_context_template",
+                     prompt_hash=tracing.prompt_hash("CHAT_CONTEXT_TEMPLATE"))
+        model = _get_model("draft")
+    except BaseException as e:
+        tracing.close_span(root, e)
+        raise
     provider = config.LLM_PROVIDER
     acc, stats, timing = [], {}, {}
     activity = ActivityChannel()
 
     def gen():
-        for piece in _generate_stream(model, get_prompt("chat_system_prompt"),
+        for piece in _generate_stream(model, system,
                                       [{"role": "user", "content": user}], max_tokens=_CHAT_MAX_TOKENS,
                                       stats=stats, on_activity=activity.emit):
             if "t0" not in timing:
@@ -72,7 +85,10 @@ def _build_chat_iter(question: str, mode: str):
                 # shown in the message footer so the answer type is visible afterwards.
                 "mode": mode, "chunks": len(chunks)}
 
-    return gen(), done, activity
+    it = gen()
+    if root is not None:
+        it = traced_stream(root, it, model, _CHAT_MAX_TOKENS, stats)
+    return it, done, activity
 
 
 @router.post("/chat")

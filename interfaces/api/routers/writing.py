@@ -93,26 +93,56 @@ def _retrieve_for(section_or_query: str):
     return search(section_or_query, source_filter=config.PAPER_SOURCES or None)
 
 
+def _section_root(entry: str, section_id: str, template_const: str, template_name: str):
+    """Trace root for a streamed draft/rewrite; None when tracing is off."""
+    from core import tracing
+    return tracing.open_span("answer", entry=entry, section_id=section_id, prompt_template=template_name,
+                             prompt_hash=tracing.prompt_hash(template_const))
+
+
+def _prompt_meta(root, bp, context: str, prompt: str, max_tokens: int):
+    if root is not None:
+        from core.generation import _set_build_prompt, get_prompt
+        _set_build_prompt(bp, context, get_prompt("system_prompt"), [{"role": "user", "content": prompt}], max_tokens)
+
+
+def _traced(root, it, role: str, max_tokens: int, stats: dict):
+    if root is None:
+        return it
+    from core.generation import _get_model, traced_stream
+    return traced_stream(root, it, _get_model(role), max_tokens, stats)
+
+
 def _build_draft_iter(section_id: str, instructions: str):
     """Return (token_iter, on_done) for streaming a section draft.
 
     Mirrors generation.draft_section but streams, then saves on done.
     """
+    from core import tracing
     from core.generation import _get_model, _generate_stream, get_prompt, format_chunks_as_context
     from core.paper_structure import get_section_title, get_section_target_words, save_section
     from core.bibliography import format_refs_for_prompt
-    title = get_section_title(section_id)
-    chunks = _retrieve_for(title)
-    prompt = get_prompt(
-        "section_draft_template",
-        section_name=title, section_id=section_id,
-        instructions=instructions or "Write a comprehensive, well-structured section.",
-        context=format_chunks_as_context(chunks) if chunks else "No reference material available.",
-        bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
-        target_length=get_section_target_words(section_id),
-    )
+    root = _section_root("draft_section", section_id, "SECTION_DRAFT_TEMPLATE", "section_draft_template")
+    try:
+        with tracing.activate(root):
+            title = get_section_title(section_id)
+            chunks = _retrieve_for(title)
+            max_tokens = output_budget(WRITING_MAX_TOKENS)
+            with tracing.step("build_prompt") as bp:
+                context = format_chunks_as_context(chunks) if chunks else "No reference material available."
+                prompt = get_prompt(
+                    "section_draft_template",
+                    section_name=title, section_id=section_id,
+                    instructions=instructions or "Write a comprehensive, well-structured section.",
+                    context=context,
+                    bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
+                    target_length=get_section_target_words(section_id),
+                )
+                _prompt_meta(root, bp, context, prompt, max_tokens)
+    except BaseException as e:
+        tracing.close_span(root, e)
+        raise
     acc, stats, activity = [], {}, ActivityChannel()
-    max_tokens = output_budget(WRITING_MAX_TOKENS)
 
     def gen():
         for piece in _generate_stream(_get_model("draft"), get_prompt("system_prompt"),
@@ -129,7 +159,7 @@ def _build_draft_iter(section_id: str, instructions: str):
         save_section(section_id, title, text, status="draft")
         return {"text": text, "section_id": section_id}
 
-    return gen(), on_done, activity
+    return _traced(root, gen(), "draft", max_tokens, stats), on_done, activity
 
 
 @router.post("/draft")
@@ -143,21 +173,31 @@ def _build_rewrite_iter(section_id: str, instructions: str):
 
     Loads section text, builds the rewrite prompt, streams, then saves with status "review".
     """
+    from core import tracing
     from core.generation import _get_model, _generate_stream, get_prompt
     from core.paper_structure import get_section_title, load_section, save_section
     from core.bibliography import format_refs_for_prompt
-    sec = load_section(section_id)
-    title = get_section_title(section_id)
-    prompt = get_prompt(
-        "rewrite_template",
-        section_name=title, section_id=section_id,
-        instructions=instructions or "Improve clarity, flow, and academic rigour.",
-        current_text=sec["text"],
-        context="No additional reference material.",
-        bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
-    )
+    root = _section_root("rewrite_section", section_id, "REWRITE_TEMPLATE", "rewrite_template")
+    try:
+        with tracing.activate(root):
+            sec = load_section(section_id)
+            title = get_section_title(section_id)
+            max_tokens = output_budget(WRITING_MAX_TOKENS)
+            with tracing.step("build_prompt") as bp:
+                context = "No additional reference material."
+                prompt = get_prompt(
+                    "rewrite_template",
+                    section_name=title, section_id=section_id,
+                    instructions=instructions or "Improve clarity, flow, and academic rigour.",
+                    current_text=sec["text"],
+                    context=context,
+                    bibliography=format_refs_for_prompt() or "No bibliography entries yet.",
+                )
+                _prompt_meta(root, bp, context, prompt, max_tokens)
+    except BaseException as e:
+        tracing.close_span(root, e)
+        raise
     acc, stats, activity = [], {}, ActivityChannel()
-    max_tokens = output_budget(WRITING_MAX_TOKENS)
 
     def gen():
         for piece in _generate_stream(_get_model("polish"), get_prompt("system_prompt"),
@@ -173,7 +213,7 @@ def _build_rewrite_iter(section_id: str, instructions: str):
         save_section(section_id, title, text, status="review")
         return {"text": text, "section_id": section_id}
 
-    return gen(), on_done, activity
+    return _traced(root, gen(), "polish", max_tokens, stats), on_done, activity
 
 
 @router.post("/rewrite")

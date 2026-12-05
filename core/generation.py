@@ -131,6 +131,47 @@ def _generate(
         return text, stats
 
 
+def traced_stream(root, pieces: Iterator[str], model: str, max_tokens: int, stats: dict) -> Iterator[str]:
+    """Wrap a streaming iterator in a `generate` span under ``root``, then end both.
+
+    The SPA builds the root in a threadpool and iterates the stream in another
+    thread, so parents are explicit handles. Spans end in ``finally``: a client
+    disconnect (GeneratorExit) closes them with status ERROR.
+    """
+    gen = tracing.open_span("generate", parent=root, provider=config.LLM_PROVIDER, model=model,
+                            max_tokens=max_tokens, billing=_BILLING.get(config.LLM_PROVIDER, "unknown"))
+    t0 = time.monotonic()
+    first = None
+    has_text = False
+    exc = None
+    try:
+        for piece in pieces:
+            if first is None:
+                first = time.monotonic()
+            has_text = has_text or bool(piece.strip())
+            yield piece
+    except BaseException as e:
+        exc = e
+        raise
+    finally:
+        end = time.monotonic()
+        tokens = stats.get("tokens")
+        exact = tokens is not None
+        meta = {"tokens_exact": exact}
+        if first is not None:
+            meta["ttft_ms"] = round((first - t0) * 1000)
+        if exact:
+            meta["completion_tokens"] = tokens
+            secs = stats["eval_ns"] / 1e9 if stats.get("eval_ns") else (end - first if first else 0)
+            if secs > 0:
+                meta["tokens_per_sec"] = round(tokens / secs)
+        if gen is not None:
+            gen.set(**meta)
+        tracing.close_span(gen, exc)
+        # Mirrors the router's done(): no answer text is a failed request.
+        tracing.close_span(root, exc if exc is not None or has_text else RuntimeError())
+
+
 def _generate_impl(
     model: str, system: str, messages: list[dict], max_tokens: int = 4096, disable_thinking: bool = False
 ) -> tuple[str, GenerationStats]:
