@@ -174,3 +174,45 @@ def test_disabled_makes_no_spans(monkeypatch, fake_llm):
     monkeypatch.delenv("PAPERMILL_TRACING", raising=False)
     text, stats, warns = generation.chat("q", _chunks())
     assert text.startswith("answer") and stats.prompt_tokens == 7
+
+
+def test_retrieve_without_root_makes_no_span(monkeypatch):
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    monkeypatch.setattr(retrieval, "_search_impl", lambda q, k, f: _chunks())
+    assert retrieval.search("q") == _chunks()
+    assert sdk.spans == []
+
+
+def test_draft_inside_existing_root_keeps_template_meta(monkeypatch, fake_llm):
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    monkeypatch.setattr(generation, "get_section_title", lambda s: "T")
+    monkeypatch.setattr(generation, "get_section_target_words", lambda s: 100)
+    monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
+    monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
+    with tracing.answer_trace("draft_section"):
+        generation.draft_section("intro", _chunks())
+    roots = _by(sdk, "answer")
+    assert len(roots) == 1
+    assert roots[0].attrs["section_id"] == "intro"
+    assert roots[0].attrs["prompt_template"] == "section_draft_template"
+    assert roots[0].attrs["prompt_hash"]
+
+
+def test_cli_cmd_draft_single_trace(monkeypatch, fake_llm):
+    from interfaces import cli
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    monkeypatch.setattr(retrieval, "_search_impl", lambda q, k, f: _chunks())
+    monkeypatch.setattr(cli, "_search_with_mode", lambda q, top_k=8: retrieval.search(q, top_k))
+    monkeypatch.setattr(cli, "get_section_title", lambda s: "T")
+    monkeypatch.setattr(generation, "get_section_title", lambda s: "T")
+    monkeypatch.setattr(generation, "get_section_target_words", lambda s: 100)
+    monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
+    monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
+    cli.cmd_draft("intro")
+    roots = [s for s in sdk.spans if s.parent is None]
+    assert [r.name for r in roots] == ["answer"]
+    assert [s.name for s in sdk.spans if s.parent is roots[0]] == ["retrieve", "build_prompt", "generate"]
+    assert roots[0].attrs["prompt_template"] == "section_draft_template"

@@ -104,6 +104,8 @@ def _page_provenance(page_key: str) -> list[dict]:
 
 def wiki_search(query: str, source_filter: str | None = None) -> list[dict]:
     """Wiki retrieval; see _wiki_search_impl. Adds a metadata-only `retrieve` span."""
+    if tracing.current() is None:
+        return _wiki_search_impl(query, source_filter)
     with tracing.step("retrieve", source_filter_count=1 if source_filter else 0) as sp:
         out = _wiki_search_impl(query, source_filter)
         sp.set(n_chunks=len(out), chunks=tracing.chunk_meta(out, "wiki"))

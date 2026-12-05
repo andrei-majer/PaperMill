@@ -44,6 +44,8 @@ def search(
     source_filter: "str | list[str] | None" = None,
 ) -> list[dict]:
     """Vector search; see _search_impl. Adds a metadata-only `retrieve` span."""
+    if tracing.current() is None:
+        return _search_impl(query, top_k, source_filter)
     nfilt = 0 if not source_filter else (1 if isinstance(source_filter, str) else len(source_filter))
     with tracing.step("retrieve", top_k=top_k, source_filter_count=nfilt) as sp:
         out = _search_impl(query, top_k, source_filter)

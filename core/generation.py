@@ -448,7 +448,8 @@ def _section_root(entry: str, section_id: str, template_const: str, template_nam
     """Reuse a live answer root, else open one (draft/rewrite are entry points themselves)."""
     cur = tracing.current()
     if cur is not None and cur.name == "answer":
-        cur.set(section_id=section_id)
+        cur.set(section_id=section_id, prompt_template=template_name,
+                prompt_hash=tracing.prompt_hash(template_const))
         yield cur
         return
     with tracing.answer_trace(entry, section_id=section_id, prompt_template=template_name,

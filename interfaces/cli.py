@@ -198,10 +198,11 @@ def cmd_draft(args: str):
     title = get_section_title(section_id)
     print(f"Drafting: {title}")
     print(f"Searching for relevant references ({_retrieval_mode} mode)...")
-    chunks = _search_with_mode(title, top_k=12)
-    print(f"  Found {len(chunks)} relevant chunks.")
-    print("Generating draft (this may take a moment)...")
-    text, stats = draft_section(section_id, chunks)
+    with tracing.answer_trace("draft_section", section_id=section_id):
+        chunks = _search_with_mode(title, top_k=12)
+        print(f"  Found {len(chunks)} relevant chunks.")
+        print("Generating draft (this may take a moment)...")
+        text, stats = draft_section(section_id, chunks)
     print(f"\n{'='*60}")
     print(text[:500] + "..." if len(text) > 500 else text)
     print(f"{'='*60}")
@@ -221,8 +222,9 @@ def cmd_rewrite(args: str):
         return
     import config as _cfg
     print(f"Rewriting: {section['title']} (using {_cfg.LLM_PROVIDER}:{_get_model('polish')} for polish)...")
-    chunks = _search_with_mode(section["title"], top_k=8)
-    text, stats = rewrite_section(section_id, chunks=chunks)
+    with tracing.answer_trace("rewrite_section", section_id=section_id):
+        chunks = _search_with_mode(section["title"], top_k=8)
+        text, stats = rewrite_section(section_id, chunks=chunks)
     print(f"\n{'='*60}")
     print(text[:500] + "..." if len(text) > 500 else text)
     print(f"{'='*60}")

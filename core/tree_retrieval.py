@@ -121,6 +121,8 @@ def tree_search(
     source_filter: str | None = None,
 ) -> list[dict]:
     """Tree retrieval; see _tree_search_impl. Adds a metadata-only `retrieve` span."""
+    if tracing.current() is None:
+        return _tree_search_impl(query, source_filter)
     with tracing.step("retrieve", source_filter_count=1 if source_filter else 0) as sp:
         out = _tree_search_impl(query, source_filter)
         sp.set(n_chunks=len(out), chunks=tracing.chunk_meta(out, "tree"))
