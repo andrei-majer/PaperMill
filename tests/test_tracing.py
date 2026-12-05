@@ -1,6 +1,8 @@
 import logging
+import os
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -165,7 +167,7 @@ class _FakeMlflow:
 
 def test_adapter_gates_spans_until_experiment_ready():
     m = _FakeMlflow()
-    a = tracing._MlflowAdapter(m)
+    a = tracing._MlflowAdapter(lambda: m)
     with pytest.raises(RuntimeError):
         a.start_span("answer")
     a.resolve()
@@ -177,9 +179,68 @@ def test_adapter_gates_spans_until_experiment_ready():
 
 def test_adapter_experiment_failure_stays_off(monkeypatch):
     monkeypatch.setenv("PAPERMILL_TRACING", "1")
-    a = tracing._MlflowAdapter(_FakeMlflow(fail=True))
+    a = tracing._MlflowAdapter(lambda: _FakeMlflow(fail=True))
     a.resolve()
     assert a.failed and not a.ready.is_set()
     tracing._set_sdk(a)
     with tracing.answer_trace("cli_chat") as h:
         assert h.span is None
+
+
+def test_readiness_flip_mid_answer_makes_no_stray_child(monkeypatch):
+    monkeypatch.setenv("PAPERMILL_TRACING", "1")
+    m = _FakeMlflow()
+    a = tracing._MlflowAdapter(lambda: m)
+    tracing._set_sdk(a)
+    with tracing.answer_trace("cli_chat") as root:
+        assert root.span is None
+        a.resolve()  # experiment becomes ready mid-answer
+        with tracing.step("build_prompt") as bp:
+            assert bp.span is None
+    assert m.started == []
+
+
+def test_load_sdk_imports_off_thread(monkeypatch):
+    seen = {}
+    gate = threading.Event()
+
+    def importer():
+        seen["thread"] = threading.current_thread().name
+        gate.wait(5)
+        return _FakeMlflow()
+
+    monkeypatch.setattr(tracing, "_load_env_file", lambda: None)
+    real = tracing._MlflowAdapter
+    monkeypatch.setattr(tracing, "_MlflowAdapter", lambda: real(importer))
+    for k in tracing.SDK_SETTINGS:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("MLFLOW_ENABLE_ASYNC_TRACE_LOGGING", "false")
+    a = tracing._load_sdk()  # returns while the importer is still blocked
+    assert not a.ready.is_set()
+    gate.set()
+    assert a.ready.wait(5)
+    assert seen["thread"] == "papermill-tracing-init"
+    assert os.environ["MLFLOW_ENABLE_ASYNC_TRACE_LOGGING"] == "true"
+
+
+def test_exit_hook_drops_queue_without_waiting():
+    import queue
+    from types import SimpleNamespace
+    q = SimpleNamespace(_lock=threading.RLock(), _is_active=True, _stop_event=threading.Event(),
+                        _queue=queue.Queue())
+    for i in range(50):
+        q._queue.put(i)
+    tracing._drop_queue_at_exit(q)
+    q._queue.join()  # returns at once: every task marked done
+    assert q._stop_event.is_set() and not q._is_active
+
+
+def test_exit_hook_patches_installed_mlflow():
+    pytest.importorskip("mlflow")
+    from mlflow.tracing.export.async_export_queue import AsyncTraceExportQueue
+    orig = AsyncTraceExportQueue._at_exit_callback
+    try:
+        tracing._bound_exit_flush()
+        assert AsyncTraceExportQueue._at_exit_callback is tracing._drop_queue_at_exit
+    finally:
+        AsyncTraceExportQueue._at_exit_callback = orig

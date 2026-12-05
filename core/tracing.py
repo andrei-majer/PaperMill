@@ -21,8 +21,9 @@ CRED_KEYS = ("MLFLOW_TRACKING_URI", "MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING
 SDK_SETTINGS = {
     "MLFLOW_ENABLE_ASYNC_TRACE_LOGGING": "true",
     "MLFLOW_ASYNC_TRACE_LOGGING_MAX_QUEUE_SIZE": "50",
-    "MLFLOW_HTTP_REQUEST_TIMEOUT": "3",
+    "MLFLOW_HTTP_REQUEST_TIMEOUT": "2",  # also bounds exit (in-flight export)
     "MLFLOW_HTTP_REQUEST_MAX_RETRIES": "0",
+    "MLFLOW_ASYNC_TRACE_LOGGING_RETRY_TIMEOUT": "3",  # default 500 s of export retries
 }
 # ---------------------------------------------------------------------------
 
@@ -81,24 +82,32 @@ def _load_env_file():
 
 
 class _MlflowAdapter:
-    """mlflow behind a gate: no spans until the experiment is resolved.
+    """mlflow behind a gate: no spans until import + experiment are done.
 
-    set_experiment is a network call (seconds when the server is down), so it
-    runs in a background thread; answers before it finishes are not traced.
+    Both are slow (import ~0.35 s; set_experiment is a network call), so they
+    run in a daemon thread; answers before it finishes are not traced.
     """
 
-    def __init__(self, mlflow):
-        self._m = mlflow
+    def __init__(self, importer=None):
+        self._importer = importer or (lambda: __import__("mlflow"))
+        self._m = None
         self.ready = threading.Event()
         self.failed = False
 
     def resolve(self):
         try:
-            self._m.set_experiment(EXPERIMENT)
+            m = self._importer()
+            _bound_exit_flush()
+            m.set_experiment(EXPERIMENT)
+            self._m = m
             self.ready.set()
         except Exception as e:
             self.failed = True
             _warn_once(f"tracing disabled: {type(e).__name__}")
+
+    def start(self):
+        threading.Thread(target=self.resolve, name="papermill-tracing-init", daemon=True).start()
+        return self
 
     def start_span(self, name, parent=None, attributes=None):
         if not self.ready.is_set():
@@ -108,17 +117,41 @@ class _MlflowAdapter:
         return self._m.start_span_no_context(name, parent_span=parent, attributes=attributes)
 
 
+def _drop_queue_at_exit(q):
+    """Exit hook for mlflow's export queue: drop queued traces, do not wait.
+
+    mlflow's own hook joins the queue; with the server blackholed that hung
+    the CLI ~49 s at exit. In-flight exports still end within the HTTP timeout.
+    """
+    import queue as _queue
+    try:
+        with q._lock:
+            q._is_active = False
+            q._stop_event.set()
+        while True:
+            q._queue.get_nowait()
+            q._queue.task_done()
+    except _queue.Empty:
+        pass
+    except Exception:
+        pass
+
+
+def _bound_exit_flush():
+    try:
+        from mlflow.tracing.export.async_export_queue import AsyncTraceExportQueue
+        # Patched before any queue exists, so its atexit bound method picks this up.
+        AsyncTraceExportQueue._at_exit_callback = _drop_queue_at_exit
+    except Exception:
+        pass
+
+
 def _load_sdk():
-    """Import and configure mlflow; return adapter or None (with one warning)."""
+    """Configure env and start the background resolver; never blocks."""
     try:
         _load_env_file()
-        for k, v in SDK_SETTINGS.items():
-            os.environ.setdefault(k, v)
-        import mlflow
-        adapter = _MlflowAdapter(mlflow)
-        threading.Thread(target=adapter.resolve, name="papermill-tracing-init",
-                         daemon=True).start()
-        return adapter
+        os.environ.update(SDK_SETTINGS)  # forced: async export must not be turned off
+        return _MlflowAdapter().start()
     except Exception as e:
         _warn_once(f"tracing disabled: {type(e).__name__}")
         return None
@@ -139,7 +172,8 @@ def _sdk():
 def enabled() -> bool:
     if os.environ.get("PAPERMILL_TRACING") != "1":
         return False
-    return _sdk() is not None
+    sdk = _sdk()
+    return sdk is not None and not getattr(sdk, "failed", False)
 
 
 def _clean_value(key, v):
