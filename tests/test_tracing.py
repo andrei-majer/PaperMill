@@ -148,3 +148,38 @@ def test_prompt_hash_is_12_hex():
     h = tracing.prompt_hash("CHAT_CONTEXT_TEMPLATE")
     assert len(h) == 12 and int(h, 16) >= 0
     assert tracing.prompt_hash("NOPE") == ""
+
+
+class _FakeMlflow:
+    def __init__(self, fail=False):
+        self.fail, self.started = fail, []
+
+    def set_experiment(self, name):
+        if self.fail:
+            raise ConnectionError("down")
+
+    def start_span_no_context(self, name, parent_span=None, attributes=None):
+        self.started.append((name, parent_span))
+        return FakeSpan(name, parent_span, attributes)
+
+
+def test_adapter_gates_spans_until_experiment_ready():
+    m = _FakeMlflow()
+    a = tracing._MlflowAdapter(m)
+    with pytest.raises(RuntimeError):
+        a.start_span("answer")
+    a.resolve()
+    assert a.start_span("answer").name == "answer"
+    with pytest.raises(RuntimeError):
+        a.start_span("build_prompt")  # never a root
+    assert [n for n, _ in m.started] == ["answer"]
+
+
+def test_adapter_experiment_failure_stays_off(monkeypatch):
+    monkeypatch.setenv("PAPERMILL_TRACING", "1")
+    a = tracing._MlflowAdapter(_FakeMlflow(fail=True))
+    a.resolve()
+    assert a.failed and not a.ready.is_set()
+    tracing._set_sdk(a)
+    with tracing.answer_trace("cli_chat") as h:
+        assert h.span is None

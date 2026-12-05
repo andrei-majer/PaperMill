@@ -81,10 +81,30 @@ def _load_env_file():
 
 
 class _MlflowAdapter:
+    """mlflow behind a gate: no spans until the experiment is resolved.
+
+    set_experiment is a network call (seconds when the server is down), so it
+    runs in a background thread; answers before it finishes are not traced.
+    """
+
     def __init__(self, mlflow):
         self._m = mlflow
+        self.ready = threading.Event()
+        self.failed = False
+
+    def resolve(self):
+        try:
+            self._m.set_experiment(EXPERIMENT)
+            self.ready.set()
+        except Exception as e:
+            self.failed = True
+            _warn_once(f"tracing disabled: {type(e).__name__}")
 
     def start_span(self, name, parent=None, attributes=None):
+        if not self.ready.is_set():
+            raise RuntimeError("experiment not ready")
+        if parent is None and name != "answer":
+            raise RuntimeError("no stray roots")
         return self._m.start_span_no_context(name, parent_span=parent, attributes=attributes)
 
 
@@ -95,8 +115,10 @@ def _load_sdk():
         for k, v in SDK_SETTINGS.items():
             os.environ.setdefault(k, v)
         import mlflow
-        mlflow.set_experiment(EXPERIMENT)
-        return _MlflowAdapter(mlflow)
+        adapter = _MlflowAdapter(mlflow)
+        threading.Thread(target=adapter.resolve, name="papermill-tracing-init",
+                         daemon=True).start()
+        return adapter
     except Exception as e:
         _warn_once(f"tracing disabled: {type(e).__name__}")
         return None
