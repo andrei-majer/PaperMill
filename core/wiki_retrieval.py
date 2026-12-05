@@ -9,6 +9,7 @@ import logging
 import re
 
 import config
+from core import tracing
 from core.generation import _generate, _get_model
 from core import wiki_manifest as wm
 from core.tree_retrieval import _safety_scan
@@ -102,6 +103,14 @@ def _page_provenance(page_key: str) -> list[dict]:
 
 
 def wiki_search(query: str, source_filter: str | None = None) -> list[dict]:
+    """Wiki retrieval; see _wiki_search_impl. Adds a metadata-only `retrieve` span."""
+    with tracing.step("retrieve", source_filter_count=1 if source_filter else 0) as sp:
+        out = _wiki_search_impl(query, source_filter)
+        sp.set(n_chunks=len(out), chunks=tracing.chunk_meta(out, "wiki"))
+        return out
+
+
+def _wiki_search_impl(query: str, source_filter: str | None = None) -> list[dict]:
     manifest = wm.load_manifest()
     pages = manifest.get("pages", {})
     if not pages:

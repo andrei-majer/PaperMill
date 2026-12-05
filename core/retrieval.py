@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timezone
 
 import config
+from core import tracing
 from core.embedder import embed_query
 from core.db import get_or_create_table, tag_chunk_flagged, _sql_escape
 from core.scanner import scan_text, load_scan_history, load_rules_version, Threat
@@ -41,6 +42,19 @@ def search(
     query: str,
     top_k: int = 8,
     source_filter: "str | list[str] | None" = None,
+) -> list[dict]:
+    """Vector search; see _search_impl. Adds a metadata-only `retrieve` span."""
+    nfilt = 0 if not source_filter else (1 if isinstance(source_filter, str) else len(source_filter))
+    with tracing.step("retrieve", top_k=top_k, source_filter_count=nfilt) as sp:
+        out = _search_impl(query, top_k, source_filter)
+        sp.set(n_chunks=len(out), chunks=tracing.chunk_meta(out, "vector"))
+        return out
+
+
+def _search_impl(
+    query: str,
+    top_k: int,
+    source_filter: "str | list[str] | None",
 ) -> list[dict]:
     """Search for chunks relevant to a query.
 

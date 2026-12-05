@@ -15,6 +15,7 @@ from core.scanner import (
 )
 from core.ingestion import ingest_pdf, is_already_ingested
 from core.image_ingestion import ingest_image, ingest_images_dir, IMAGE_EXTENSIONS
+from core import tracing
 from core.retrieval import search
 from core.generation import chat, draft_section, rewrite_section, _get_model
 from core.paper_structure import (
@@ -524,23 +525,24 @@ def cmd_mode(args: str):
 
 def handle_chat(message: str, history: list[dict]):
     """Handle free-text chat with RAG."""
-    print(f"Searching references ({_retrieval_mode} mode)...")
-    chunks = _search_with_mode(message, top_k=8)
-    print(f"  Found {len(chunks)} relevant chunks.")
-    print("Generating response...\n")
-    response, stats, input_warnings = chat(message, chunks, history)
-    if input_warnings:
-        print(f"  [SCANNER WARNING] Potential injection in input:")
-        for w in input_warnings:
-            print(f"    {w}")
-    print(response)
-    print(f"\n  [{stats.provider}:{stats.model} | {stats.tokens_per_sec} tok/s | {stats.completion_tokens} tokens | {stats.elapsed_sec}s]")
+    with tracing.answer_trace("cli_chat", mode=_retrieval_mode):
+        print(f"Searching references ({_retrieval_mode} mode)...")
+        chunks = _search_with_mode(message, top_k=8)
+        print(f"  Found {len(chunks)} relevant chunks.")
+        print("Generating response...\n")
+        response, stats, input_warnings = chat(message, chunks, history)
+        if input_warnings:
+            print(f"  [SCANNER WARNING] Potential injection in input:")
+            for w in input_warnings:
+                print(f"    {w}")
+        print(response)
+        print(f"\n  [{stats.provider}:{stats.model} | {stats.tokens_per_sec} tok/s | {stats.completion_tokens} tokens | {stats.elapsed_sec}s]")
 
-    # Update history and persist
-    history.append({"role": "user", "content": message})
-    history.append({"role": "assistant", "content": response})
-    _save_chat_history(history)
-    return history
+        # Update history and persist
+        history.append({"role": "user", "content": message})
+        history.append({"role": "assistant", "content": response})
+        _save_chat_history(history)
+        return history
 
 
 def run():

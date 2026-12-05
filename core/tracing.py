@@ -30,7 +30,7 @@ MAX_STR = 128
 _ENTRIES = {"spa_chat", "cli_chat", "draft_section", "rewrite_section"}
 _MODES = {"vector", "tree", "wiki"}
 _KINDS = {"vector", "tree", "wiki", "image"}
-_BILLING = {"local", "api"}
+_BILLING = {"local", "api", "unknown"}
 
 _GENERATE = {"provider", "model", "backend_url_host", "prompt_tokens", "completion_tokens",
              "tokens_exact", "ttft_ms", "tokens_per_sec", "max_tokens", "billing"}
@@ -180,7 +180,12 @@ def chunk_meta(chunks, kind):
     out = []
     for c in chunks or []:
         dist = c.get("_distance", c.get("distance"))
-        out.append({"kind": kind, "source_pdf": c.get("source_pdf"),
+        src = c.get("source_pdf")
+        if isinstance(src, str):
+            src = os.path.basename(src.replace("\\", "/"))
+        hint = c.get("section_hint")
+        k = "image" if isinstance(hint, str) and hint.startswith("image:") else kind
+        out.append({"kind": k, "source_pdf": src,
                     "page_start": c.get("page_start"),
                     "chunk_index": c.get("chunk_index"), "distance": dist})
     return out
@@ -251,6 +256,11 @@ def _finish(handle, exc):
         sp.end()
     except Exception:
         pass
+
+
+def current():
+    """The innermost live span handle, or None (also None when tracing is off)."""
+    return _current.get()
 
 
 def answer_trace(entry, **meta):

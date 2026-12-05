@@ -11,6 +11,7 @@ import re
 import pdfplumber
 
 import config
+from core import tracing
 from core.generation import _generate, _get_model, output_budget
 from core.tree_index import load_tree_index, list_tree_indexed_sources, get_document_summary
 from core.scanner import scan_text
@@ -116,6 +117,17 @@ def _build_section_path(section: dict, parent_path: str = "") -> str:
 
 
 def tree_search(
+    query: str,
+    source_filter: str | None = None,
+) -> list[dict]:
+    """Tree retrieval; see _tree_search_impl. Adds a metadata-only `retrieve` span."""
+    with tracing.step("retrieve", source_filter_count=1 if source_filter else 0) as sp:
+        out = _tree_search_impl(query, source_filter)
+        sp.set(n_chunks=len(out), chunks=tracing.chunk_meta(out, "tree"))
+        return out
+
+
+def _tree_search_impl(
     query: str,
     source_filter: str | None = None,
 ) -> list[dict]:

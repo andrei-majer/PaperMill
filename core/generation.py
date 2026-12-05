@@ -1,5 +1,6 @@
 """LLM generation with RAG context — supports Ollama, Claude, OpenAI, and OpenRouter."""
 
+import contextlib
 import json
 import logging
 import re
@@ -10,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import config
+from core import tracing
 from config import (
     SCANNER_SCAN_CHAT_INPUT,
 )
@@ -85,7 +87,51 @@ def _context_limit_tokens() -> int:
     return config.MAX_CONTEXT_TOKENS
 
 
+_BILLING = {"ollama": "local", "lmstudio": "local",
+            "claude": "api", "openai": "api", "openrouter": "api"}
+
+
+def _context_check(system: str, messages: list[dict], max_tokens: int) -> tuple[int, bool]:
+    """(estimated prompt tokens, would-be-truncated) using the ~4 chars/token guard."""
+    est = (len(system) + sum(len(m.get("content", "")) for m in messages)) // 4
+    return est, est + max_tokens > _context_limit_tokens()
+
+
+def _root_meta(**kv) -> None:
+    root = tracing.current()
+    if root is not None and root.name == "answer":
+        root.set(**kv)
+
+
+def _set_build_prompt(span, context: str, system: str, messages: list[dict], max_tokens: int) -> None:
+    est, truncated = _context_check(system, messages, max_tokens)
+    span.set(context_chars=len(context), est_prompt_tokens=est, context_truncated=truncated)
+
+
 def _generate(
+    model: str, system: str, messages: list[dict], max_tokens: int = 4096, disable_thinking: bool = False
+) -> tuple[str, GenerationStats]:
+    """Generate text via _generate_impl, inside a metadata-only span when a trace is live.
+
+    The span is `llm_call` under a retrieve step (tree/wiki sub-calls), else `generate`.
+    Calls outside any trace (ingestion, tree building) are never traced.
+    """
+    parent = tracing.current()
+    if parent is None:
+        return _generate_impl(model, system, messages, max_tokens, disable_thinking)
+    name = "llm_call" if parent.name == "retrieve" else "generate"
+    with tracing.step(name, model=model, max_tokens=max_tokens,
+                      billing=_BILLING.get(config.LLM_PROVIDER, "unknown")) as sp:
+        text, stats = _generate_impl(model, system, messages, max_tokens, disable_thinking)
+        exact = stats.total_tokens > 0
+        sp.set(provider=stats.provider, model=stats.model, tokens_exact=exact,
+               tokens_per_sec=stats.tokens_per_sec)
+        if exact:
+            sp.set(prompt_tokens=stats.prompt_tokens, completion_tokens=stats.completion_tokens)
+        return text, stats
+
+
+def _generate_impl(
     model: str, system: str, messages: list[dict], max_tokens: int = 4096, disable_thinking: bool = False
 ) -> tuple[str, GenerationStats]:
     """Generate text using the configured LLM provider. Returns (text, stats).
@@ -370,17 +416,22 @@ def chat(
     input_warnings is a list of warning strings from the chat input scanner (empty if safe).
     """
     input_warnings = scan_chat_input(message)
+    _root_meta(prompt_template="chat_context_template",
+               prompt_hash=tracing.prompt_hash("CHAT_CONTEXT_TEMPLATE"),
+               history_turns=len(history or []) // 2, input_warnings=len(input_warnings))
 
-    context = format_chunks_as_context(chunks, for_chat=strip_citations) if chunks else "No reference material available."
+    with tracing.step("build_prompt") as bp:
+        context = format_chunks_as_context(chunks, for_chat=strip_citations) if chunks else "No reference material available."
 
-    user_content = get_prompt("chat_context_template", context=context, question=message)
+        user_content = get_prompt("chat_context_template", context=context, question=message)
 
-    messages = []
-    if history:
-        messages.extend(history)
-    messages.append({"role": "user", "content": user_content})
+        messages = []
+        if history:
+            messages.extend(history)
+        messages.append({"role": "user", "content": user_content})
 
-    system = get_prompt("chat_system_prompt") if strip_citations else get_prompt("system_prompt")
+        system = get_prompt("chat_system_prompt") if strip_citations else get_prompt("system_prompt")
+        _set_build_prompt(bp, context, system, messages, 4096)
     text, stats = _generate(_get_model("draft"), system, messages, max_tokens=4096)
 
     if strip_citations:
@@ -392,31 +443,49 @@ def chat(
     return text, stats, input_warnings
 
 
+@contextlib.contextmanager
+def _section_root(entry: str, section_id: str, template_const: str, template_name: str):
+    """Reuse a live answer root, else open one (draft/rewrite are entry points themselves)."""
+    cur = tracing.current()
+    if cur is not None and cur.name == "answer":
+        cur.set(section_id=section_id)
+        yield cur
+        return
+    with tracing.answer_trace(entry, section_id=section_id, prompt_template=template_name,
+                              prompt_hash=tracing.prompt_hash(template_const)) as root:
+        yield root
+
+
 def draft_section(
     section_id: str,
     chunks: list[dict],
     instructions: str = "",
 ) -> tuple[str, GenerationStats]:
     """Draft a paper section using RAG context."""
-    title = get_section_title(section_id)
-    target_words = get_section_target_words(section_id)
-    context = format_chunks_as_context(chunks) if chunks else "No reference material available."
+    with _section_root("draft_section", section_id, "SECTION_DRAFT_TEMPLATE", "section_draft_template"):
+        title = get_section_title(section_id)
+        target_words = get_section_target_words(section_id)
+        with tracing.step("build_prompt") as bp:
+            context = format_chunks_as_context(chunks) if chunks else "No reference material available."
 
-    bib = format_refs_for_prompt() or "No bibliography entries yet."
-    prompt = get_prompt(
-        "section_draft_template",
-        section_name=title,
-        section_id=section_id,
-        instructions=instructions or "Write a comprehensive, well-structured section.",
-        context=context,
-        bibliography=bib,
-        target_length=target_words,
-    )
+            bib = format_refs_for_prompt() or "No bibliography entries yet."
+            prompt = get_prompt(
+                "section_draft_template",
+                section_name=title,
+                section_id=section_id,
+                instructions=instructions or "Write a comprehensive, well-structured section.",
+                context=context,
+                bibliography=bib,
+                target_length=target_words,
+            )
+            system = get_prompt("system_prompt")
+            messages = [{"role": "user", "content": prompt}]
+            _set_build_prompt(bp, context, system, messages, 8192)
 
-    text, stats = _generate(_get_model("draft"), get_prompt("system_prompt"), [{"role": "user", "content": prompt}], max_tokens=8192)
+        text, stats = _generate(_get_model("draft"), system, messages, max_tokens=8192)
 
-    save_section(section_id, title, text, status="draft")
-    return text, stats
+        save_section(section_id, title, text, status="draft")
+        return text, stats
 
 
 def rewrite_section(
@@ -425,28 +494,33 @@ def rewrite_section(
     chunks: list[dict] | None = None,
 ) -> tuple[str, GenerationStats]:
     """Rewrite an existing section using the polish model."""
-    section = load_section(section_id)
-    if not section:
-        raise ValueError(f"Section '{section_id}' has no draft to rewrite.")
+    with _section_root("rewrite_section", section_id, "REWRITE_TEMPLATE", "rewrite_template"):
+        section = load_section(section_id)
+        if not section:
+            raise ValueError(f"Section '{section_id}' has no draft to rewrite.")
 
-    title = get_section_title(section_id)
-    context = format_chunks_as_context(chunks) if chunks else "No additional reference material."
+        title = get_section_title(section_id)
+        with tracing.step("build_prompt") as bp:
+            context = format_chunks_as_context(chunks) if chunks else "No additional reference material."
 
-    bib = format_refs_for_prompt() or "No bibliography entries yet."
-    prompt = get_prompt(
-        "rewrite_template",
-        section_name=title,
-        section_id=section_id,
-        instructions=instructions or "Improve clarity, flow, and academic rigour.",
-        current_text=section["text"],
-        context=context,
-        bibliography=bib,
-    )
+            bib = format_refs_for_prompt() or "No bibliography entries yet."
+            prompt = get_prompt(
+                "rewrite_template",
+                section_name=title,
+                section_id=section_id,
+                instructions=instructions or "Improve clarity, flow, and academic rigour.",
+                current_text=section["text"],
+                context=context,
+                bibliography=bib,
+            )
+            system = get_prompt("system_prompt")
+            messages = [{"role": "user", "content": prompt}]
+            _set_build_prompt(bp, context, system, messages, 8192)
 
-    text, stats = _generate(_get_model("polish"), get_prompt("system_prompt"), [{"role": "user", "content": prompt}], max_tokens=8192)
+        text, stats = _generate(_get_model("polish"), system, messages, max_tokens=8192)
 
-    save_section(section_id, title, text, status="review")
-    return text, stats
+        save_section(section_id, title, text, status="review")
+        return text, stats
 
 
 # ── Streaming generation ──────────────────────────────────────────────────
