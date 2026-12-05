@@ -211,6 +211,15 @@ def _clean_chunks(chunks):
     return out
 
 
+def _known_section(v):
+    """True only for ids in the outline: client-supplied ids can carry free text."""
+    try:
+        from core import paper_structure
+        return isinstance(v, str) and v in paper_structure._OUTLINE_INDEX
+    except Exception:
+        return False
+
+
 def set_meta(span, **kv) -> None:
     try:
         name = getattr(span, "name", None)
@@ -219,6 +228,8 @@ def set_meta(span, **kv) -> None:
             if k not in allowed:
                 continue
             try:
+                if k == "section_id" and not _known_section(v):
+                    continue
                 if k == "chunks":
                     if not isinstance(v, list):
                         continue
@@ -304,7 +315,7 @@ def _finish(handle, exc):
         return
     try:
         if exc is not None:
-            sp.set_attribute("error_class", type(exc).__name__)
+            sp.set_attribute("error_class", type(exc).__name__[:MAX_STR])
             sp.set_status("ERROR")
     except Exception:
         pass

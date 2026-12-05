@@ -244,3 +244,13 @@ def test_exit_hook_patches_installed_mlflow():
         assert AsyncTraceExportQueue._at_exit_callback is tracing._drop_queue_at_exit
     finally:
         AsyncTraceExportQueue._at_exit_callback = orig
+
+
+def test_error_class_is_capped(monkeypatch):
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    Long = type("E" * 300, (Exception,), {})
+    with pytest.raises(Long):
+        with tracing.answer_trace("spa_chat"):
+            raise Long("x")
+    assert sdk.spans[0].attrs["error_class"] == "E" * 128

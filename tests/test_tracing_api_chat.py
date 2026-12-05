@@ -22,6 +22,11 @@ def _reset():
     tracing._reset_for_tests()
 
 
+@pytest.fixture(autouse=True)
+def _outline(monkeypatch):
+    monkeypatch.setattr(paper_structure, "_OUTLINE_INDEX", {"ch1": ("T", 100)})
+
+
 @pytest.fixture
 def fake(monkeypatch):
     monkeypatch.setattr(config, "API_TOKEN", "t0ken")
@@ -150,10 +155,10 @@ def test_spa_draft_rewrite_trace(monkeypatch, fake, path, entry, template):
     monkeypatch.setattr(paper_structure, "load_section", lambda s: {"text": CANARY})
     monkeypatch.setattr(paper_structure, "save_section", lambda *a, **k: None)
     monkeypatch.setattr(writing, "output_budget", lambda n: 999)
-    body = _post(path, {"section_id": "intro", "instructions": CANARY})
+    body = _post(path, {"section_id": "ch1", "instructions": CANARY})
     assert "event: done" in body
     root = _by(sdk, "answer")[0]
-    assert root.attrs["entry"] == entry and root.attrs["section_id"] == "intro"
+    assert root.attrs["entry"] == entry and root.attrs["section_id"] == "ch1"
     assert root.attrs["prompt_template"] == template and root.attrs["prompt_hash"]
     kids = [s.name for s in sdk.spans if s.parent is root]
     assert kids == (["retrieve", "build_prompt", "generate"] if entry == "draft_section"
@@ -161,3 +166,17 @@ def test_spa_draft_rewrite_trace(monkeypatch, fake, path, entry, template):
     assert _by(sdk, "generate")[0].attrs["max_tokens"] == 999
     assert all(s.ended for s in sdk.spans)
     _no_text(sdk)
+
+
+@pytest.mark.parametrize("path", ["/api/draft", "/api/rewrite"])
+def test_spa_free_text_section_id_not_recorded(monkeypatch, fake, path):
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    monkeypatch.setattr(paper_structure, "get_section_target_words", lambda s: 100)
+    monkeypatch.setattr(paper_structure, "load_section", lambda s: {"text": "x"})
+    monkeypatch.setattr(paper_structure, "save_section", lambda *a, **k: None)
+    monkeypatch.setattr(writing, "output_budget", lambda n: 999)
+    _post(path, {"section_id": CANARY, "instructions": "i"})
+    root = _by(sdk, "answer")[0]
+    assert "section_id" not in root.attrs
+    assert CANARY not in repr([s.attrs for s in sdk.spans])

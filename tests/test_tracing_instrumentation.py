@@ -1,7 +1,7 @@
 import pytest
 
 import config
-from core import generation, retrieval, tracing, tree_retrieval, wiki_retrieval
+from core import generation, paper_structure, retrieval, tracing, tree_retrieval, wiki_retrieval
 from tests.test_tracing import FakeSdk, _on  # noqa: F401
 
 CANARY = "CANARY_SECRET_TEXT"
@@ -12,6 +12,11 @@ def _reset():
     tracing._reset_for_tests()
     yield
     tracing._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def _outline(monkeypatch):
+    monkeypatch.setattr(paper_structure, "_OUTLINE_INDEX", {"ch1": ("T", 100)})
 
 
 def _stats(exact=True):
@@ -142,11 +147,11 @@ def test_draft_section_root_has_section_id(monkeypatch, fake_llm):
     monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
     monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
     monkeypatch.setattr(generation, "load_section", lambda s: {"text": CANARY})
-    generation.draft_section("intro", _chunks())
-    generation.rewrite_section("intro", chunks=_chunks())
+    generation.draft_section("ch1", _chunks())
+    generation.rewrite_section("ch1", chunks=_chunks())
     roots = _by(sdk, "answer")
     assert [r.attrs["entry"] for r in roots] == ["draft_section", "rewrite_section"]
-    assert all(r.attrs["section_id"] == "intro" for r in roots)
+    assert all(r.attrs["section_id"] == "ch1" for r in roots)
     for r in roots:
         assert [s.name for s in sdk.spans if s.parent is r] == ["build_prompt", "generate"]
 
@@ -192,10 +197,10 @@ def test_draft_inside_existing_root_keeps_template_meta(monkeypatch, fake_llm):
     monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
     monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
     with tracing.answer_trace("draft_section"):
-        generation.draft_section("intro", _chunks())
+        generation.draft_section("ch1", _chunks())
     roots = _by(sdk, "answer")
     assert len(roots) == 1
-    assert roots[0].attrs["section_id"] == "intro"
+    assert roots[0].attrs["section_id"] == "ch1"
     assert roots[0].attrs["prompt_template"] == "section_draft_template"
     assert roots[0].attrs["prompt_hash"]
 
@@ -211,8 +216,33 @@ def test_cli_cmd_draft_single_trace(monkeypatch, fake_llm):
     monkeypatch.setattr(generation, "get_section_target_words", lambda s: 100)
     monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
     monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
-    cli.cmd_draft("intro")
+    cli.cmd_draft("ch1")
     roots = [s for s in sdk.spans if s.parent is None]
     assert [r.name for r in roots] == ["answer"]
     assert [s.name for s in sdk.spans if s.parent is roots[0]] == ["retrieve", "build_prompt", "generate"]
     assert roots[0].attrs["prompt_template"] == "section_draft_template"
+
+
+def test_cli_draft_free_text_section_id_not_recorded(monkeypatch, fake_llm):
+    from interfaces import cli
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    monkeypatch.setattr(cli, "_search_with_mode", lambda q, top_k=8: _chunks())
+    monkeypatch.setattr(generation, "get_section_target_words", lambda s: 100)
+    monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
+    monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
+    cli.cmd_draft(CANARY)
+    roots = _by(sdk, "answer")
+    assert roots and all("section_id" not in r.attrs for r in roots)
+    assert CANARY not in repr([s.attrs for s in sdk.spans])
+
+
+def test_cli_draft_known_section_id_recorded(monkeypatch, fake_llm):
+    from interfaces import cli
+    sdk = FakeSdk()
+    _on(monkeypatch, sdk)
+    monkeypatch.setattr(cli, "_search_with_mode", lambda q, top_k=8: _chunks())
+    monkeypatch.setattr(generation, "format_refs_for_prompt", lambda: "")
+    monkeypatch.setattr(generation, "save_section", lambda *a, **k: None)
+    cli.cmd_draft("ch1")
+    assert _by(sdk, "answer")[0].attrs["section_id"] == "ch1"
