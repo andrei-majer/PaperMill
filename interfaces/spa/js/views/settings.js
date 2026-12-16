@@ -3,7 +3,7 @@
 // ollama_url is deliberately NOT here: the content scanner and Ollama embeddings use
 // it whatever the LLM provider is, so it is always shown.
 const SETTINGS_PROVIDER_FIELDS = {
-  ollama:     ['ollama_draft_model', 'ollama_polish_model'],
+  ollama:     ['ollama_draft_model', 'ollama_polish_model', 'ollama_context_tokens'],
   claude:     ['anthropic_api_key'],
   openai:     ['openai_base_url', 'openai_draft_model', 'openai_polish_model', 'openai_api_key'],
   openrouter: ['openrouter_draft_model', 'openrouter_polish_model', 'openrouter_api_key'],
@@ -30,6 +30,7 @@ document.addEventListener('alpine:init', () => {
       'ollama_url': 'Ollama server URL, e.g. http://127.0.0.1:11434. Always shown: the content scanner and Ollama embeddings use it even when text generation runs on another provider.',
       'ollama_draft_model': 'Ollama model for drafting and chat (must be pulled), e.g. llama3.1:latest.',
       'ollama_polish_model': 'Ollama model for polishing and rewriting, e.g. gemma4:12b.',
+      'ollama_context_tokens': 'Context size (tokens) requested from Ollama; longer prompts are shortened to fit. Larger values use more GPU memory. 0 = let the Ollama server decide.',
       'openrouter_draft_model': 'OpenRouter model id for drafting and chat, e.g. google/gemini-2.5-flash-preview.',
       'openrouter_polish_model': 'OpenRouter model id for polishing and rewriting, e.g. google/gemini-2.5-pro-preview.',
       'embedding_provider': 'Who computes the vectors: "local" = PaperMill itself on your GPU via sentence-transformers; "ollama" = your Ollama server; "openai" = the OpenAI API. Changing this requires re-ingesting all documents.',

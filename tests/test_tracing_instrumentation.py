@@ -129,7 +129,7 @@ def test_truncation_flag(monkeypatch, fake_llm):
     sdk = FakeSdk()
     _on(monkeypatch, sdk)
     monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
-    monkeypatch.setattr(config, "MAX_CONTEXT_TOKENS", 1000)
+    monkeypatch.setattr(config, "OLLAMA_CONTEXT_TOKENS", 1000)
     with tracing.answer_trace("cli_chat"):
         monkeypatch.setattr(generation, "format_chunks_as_context", lambda c, for_chat=False: "x" * 50000)
         generation.chat("q", _chunks())

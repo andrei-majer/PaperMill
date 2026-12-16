@@ -118,7 +118,7 @@ def _extraction_budget_chars() -> int:
         logger.warning(
             "Context limit %d tokens leaves only %d for document text after the %d-token "
             "extraction output reserve — wiki extraction will be very fragmented; raise "
-            "lmstudio_context_tokens / the server's context size.",
+            "lmstudio_context_tokens / ollama_context_tokens / the server's context size.",
             limit, usable_tokens, _WIKI_EXTRACT_MAX_TOKENS,
         )
         usable_tokens = max(usable_tokens, 250)

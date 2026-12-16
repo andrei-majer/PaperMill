@@ -81,9 +81,12 @@ def _context_limit_tokens() -> int:
     MAX_CONTEXT_TOKENS (180k) is sized for cloud models. A local llama-server/LM
     Studio instance runs with whatever -c it was started with — usually far less —
     so honor LMSTUDIO_CONTEXT_TOKENS when it's set and the provider is lmstudio.
+    Ollama gets OLLAMA_CONTEXT_TOKENS, the same value ollama_options() sends it.
     """
     if config.LLM_PROVIDER == "lmstudio" and config.LMSTUDIO_CONTEXT_TOKENS:
         return config.LMSTUDIO_CONTEXT_TOKENS
+    if config.LLM_PROVIDER == "ollama" and config.OLLAMA_CONTEXT_TOKENS:
+        return config.OLLAMA_CONTEXT_TOKENS
     return config.MAX_CONTEXT_TOKENS
 
 
@@ -179,8 +182,8 @@ def _generate_impl(
 
     disable_thinking: skip a "thinking" model's reasoning trace for tasks that
     don't need it (structured JSON extraction, section-level summarization).
-    Which endpoints honor it — and why the others don't — is decided in one place:
-    the `if disable_thinking:` branch of _generate_openai_compat.
+    Which endpoints honor it — and why the others don't — is decided in the
+    `if disable_thinking:` branches of _generate_openai_compat and _generate_ollama.
     """
     # ── Fix 3: rough token guard ───────────────────────────────────────────
     # Estimate ~4 chars per token as a conservative heuristic.
@@ -235,7 +238,7 @@ def _dispatch(
 ) -> tuple[str, GenerationStats]:
     provider = config.LLM_PROVIDER
     if provider == "ollama":
-        return _generate_ollama(model, system, messages, max_tokens)
+        return _generate_ollama(model, system, messages, max_tokens, disable_thinking=disable_thinking)
     if provider == "claude":
         return _generate_claude(model, system, messages, max_tokens)
     if provider == "lmstudio":
@@ -261,7 +264,7 @@ def _dispatch(
             base_url=config.OPENROUTER_BASE_URL,
             provider_name="openrouter",
         )
-    return _generate_ollama(model, system, messages, max_tokens)
+    return _generate_ollama(model, system, messages, max_tokens, disable_thinking=disable_thinking)
 
 
 def _generate_claude(model: str, system: str, messages: list[dict], max_tokens: int) -> tuple[str, GenerationStats]:
@@ -297,18 +300,33 @@ def _generate_claude(model: str, system: str, messages: list[dict], max_tokens: 
     return text, stats
 
 
-def _generate_ollama(model: str, system: str, messages: list[dict], max_tokens: int) -> tuple[str, GenerationStats]:
+def ollama_options(max_tokens: int) -> dict:
+    """Request options shared by every Ollama chat call.
+
+    Keep num_ctx identical across calls: Ollama reloads the model when it changes.
+    """
+    options = {"num_predict": max_tokens}
+    if config.OLLAMA_CONTEXT_TOKENS:
+        options["num_ctx"] = config.OLLAMA_CONTEXT_TOKENS
+    return options
+
+
+def _generate_ollama(
+    model: str, system: str, messages: list[dict], max_tokens: int, *, disable_thinking: bool = False
+) -> tuple[str, GenerationStats]:
     ollama_messages = [{"role": "system", "content": system}]
     ollama_messages.extend(messages)
 
-    payload = json.dumps({
+    body = {
         "model": model,
         "messages": ollama_messages,
         "stream": False,
-        "options": {
-            "num_predict": max_tokens,
-        },
-    }).encode("utf-8")
+        "options": ollama_options(max_tokens),
+    }
+    if disable_thinking:
+        # Safe for every model: llama3.1, which cannot think, accepts it (verified).
+        body["think"] = False
+    payload = json.dumps(body).encode("utf-8")
 
     url = f"{config.OLLAMA_URL}/api/chat"
     req = urllib.request.Request(
@@ -623,7 +641,7 @@ def _stream_ollama(model, system, messages, max_tokens, stats=None, on_activity=
     payload = json.dumps({
         "model": model, "stream": True,
         "messages": [{"role": "system", "content": system}] + messages,
-        "options": {"num_predict": max_tokens},
+        "options": ollama_options(max_tokens),
     }).encode()
     url = config.OLLAMA_URL.rstrip("/") + "/api/chat"
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})

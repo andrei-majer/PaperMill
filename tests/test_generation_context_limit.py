@@ -2,8 +2,15 @@ import config
 from core import generation
 
 
-def test_context_limit_defaults_to_max_context_tokens_for_ollama(monkeypatch):
+def test_context_limit_uses_ollama_context_tokens(monkeypatch):
     monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "OLLAMA_CONTEXT_TOKENS", 32768)
+    assert generation._context_limit_tokens() == 32768
+
+
+def test_context_limit_defaults_to_max_context_tokens_when_ollama_unset(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(config, "OLLAMA_CONTEXT_TOKENS", 0)
     monkeypatch.setattr(config, "LMSTUDIO_CONTEXT_TOKENS", 0)
     monkeypatch.setattr(config, "MAX_CONTEXT_TOKENS", 180_000)
     assert generation._context_limit_tokens() == 180_000

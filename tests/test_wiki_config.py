@@ -67,6 +67,17 @@ def test_lmstudio_context_tokens_round_trip_and_default(isolated_settings):
     assert config.LMSTUDIO_CONTEXT_TOKENS == 0
 
 
+def test_ollama_context_tokens_round_trip_and_default(isolated_settings, monkeypatch):
+    monkeypatch.delenv("OLLAMA_CONTEXT_TOKENS", raising=False)
+    config = isolated_settings
+    config._reload_settings()
+    assert config.OLLAMA_CONTEXT_TOKENS == 32768
+    config.save_settings({"ollama_context_tokens": 65536})
+    assert config.OLLAMA_CONTEXT_TOKENS == 65536
+    config.save_settings({"ollama_context_tokens": 0})  # 0 = let the server decide
+    assert config.OLLAMA_CONTEXT_TOKENS == 0
+
+
 def test_ollama_and_openrouter_settings_reload_round_trip(isolated_settings):
     config = isolated_settings
     config.save_settings({

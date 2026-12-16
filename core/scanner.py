@@ -211,12 +211,15 @@ class OllamaClassifierBackend(ScannerBackend):
     )
 
     def scan(self, text: str, source: str, location: str, scope: str = "document") -> BackendResult:
+        from core.generation import ollama_options
+
         prompt = self._PROMPT_TEMPLATE.format(text=text[:2000])
         payload = json.dumps({
             "model": config.OLLAMA_DRAFT_MODEL,
             "messages": [{"role": "user", "content": prompt}],
             "stream": False,
-            "options": {"num_predict": 256},
+            "think": False,  # a reasoning trace would use up all 256 tokens
+            "options": ollama_options(256),
         }).encode("utf-8")
 
         try:

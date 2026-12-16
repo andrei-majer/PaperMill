@@ -132,7 +132,7 @@ def test_empty_content_after_full_budget_logs_a_warning_for_any_provider(monkeyp
     monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
     monkeypatch.setattr(config, "MAX_CONTEXT_TOKENS", 180_000)
     monkeypatch.setattr(generation, "_generate_ollama",
-                        lambda model, system, messages, max_tokens:
+                        lambda model, system, messages, max_tokens, **kw:
                         ("", generation.GenerationStats(provider="ollama", model=model, prompt_tokens=10,
                                                         completion_tokens=max_tokens, total_tokens=max_tokens + 10,
                                                         elapsed_sec=1.0, tokens_per_sec=1.0)))
@@ -151,7 +151,7 @@ def test_empty_content_below_budget_does_not_warn(monkeypatch, caplog):
     monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
     monkeypatch.setattr(config, "MAX_CONTEXT_TOKENS", 180_000)
     monkeypatch.setattr(generation, "_generate_ollama",
-                        lambda model, system, messages, max_tokens:
+                        lambda model, system, messages, max_tokens, **kw:
                         ("", generation.GenerationStats(provider="ollama", model=model, prompt_tokens=10,
                                                         completion_tokens=3, total_tokens=13,
                                                         elapsed_sec=1.0, tokens_per_sec=1.0)))
