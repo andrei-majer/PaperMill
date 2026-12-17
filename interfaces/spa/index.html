@@ -558,8 +558,7 @@
       align-self: center;
     }
   </style>
-  <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div>
-    <div class="header-actions"><button class="btn btn-primary" @click="save()">Save</button></div></div>
+  <div class="main-header"><div class="header-title"><h1>Settings</h1><p>Configuration</p></div></div>
   <div class="settings-page" x-effect="$nextTick(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); })">
     <template x-for="g in groups" :key="g">
       <div class="card settings-group" x-show="groupKeys(g).length">
@@ -604,6 +603,8 @@
         </div>
       </div>
     </template>
+
+    <div class="settings-save-bar"><button class="btn btn-primary" @click="save()">Save settings</button></div>
 
     <div class="card danger-zone">
       <div class="card-header"><div class="card-title danger-title">Danger zone</div></div>

@@ -2275,7 +2275,15 @@ table tbody tr:last-child td { border-bottom: none; }
 @media (max-width: 1024px) { .chart-row { grid-template-columns: 1fr; } }
 
 /* Settings page — constrained, readable two-column form (Console Editorial) */
-.settings-page { max-width: 760px; }
+.settings-page { max-width: 808px; padding: 20px 24px; }
+/* Stays at the bottom of the view while the fields scroll, then rests above the danger zone. */
+.settings-save-bar {
+    position: sticky; bottom: 0; z-index: 4;
+    display: flex; justify-content: flex-end;
+    margin-bottom: 18px; padding: 12px 36px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+}
 .settings-group { margin-bottom: 18px; }
 .setting-row {
     display: flex; align-items: center; justify-content: space-between; gap: 24px;
