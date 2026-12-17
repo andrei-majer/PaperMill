@@ -28,7 +28,7 @@ document.addEventListener('alpine:init', () => {
       'lmstudio_polish_model': 'Model for polishing and rewriting. Can be the same as the draft model.',
       'lmstudio_context_tokens': 'Context size (tokens) the server was actually started with, e.g. llama-server\'s -c value. 0 = unknown, falls back to a size meant for cloud models — set this to avoid overflowing the server\'s real context on large requests (tree building, document summaries).',
       'ollama_url': 'Ollama server URL, e.g. http://127.0.0.1:11434. Always shown: the content scanner and Ollama embeddings use it even when text generation runs on another provider.',
-      'ollama_draft_model': 'Ollama model for drafting and chat (must be pulled), e.g. llama3.1:latest.',
+      'ollama_draft_model': 'Ollama model for drafting and chat (must be pulled), e.g. gemma4:12b.',
       'ollama_polish_model': 'Ollama model for polishing and rewriting, e.g. gemma4:12b.',
       'ollama_context_tokens': 'Context size (tokens) requested from Ollama; longer prompts are shortened to fit. Larger values use more GPU memory. 0 = let the Ollama server decide.',
       'ollama_thinking': 'Let thinking models reason before they answer. Off = answers start sooner, but hard questions can get weaker answers. No effect on models that cannot think.',

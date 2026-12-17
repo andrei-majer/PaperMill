@@ -142,8 +142,7 @@ pip install -r requirements.txt
 ### 2. Pull an Ollama model
 
 ```bash
-ollama pull llama3.1
-ollama pull gemma4:e4b
+ollama pull gemma4:12b
 ```
 
 ### 3. Run
@@ -179,9 +178,9 @@ python run_cli.py          # CLI mode
 
 **Best: Windows/Linux x64 with an NVIDIA GPU (≥ 11 GB VRAM).** Dedicated VRAM doesn't compete with system RAM, and CUDA is the most mature accelerator path for both Florence-2 and Jina v3. The LLM can run on CUDA-accelerated Ollama, or you can offload to a cloud provider.
 
-**Recommended for Mac: Apple Silicon M4 Pro with 24 GB unified memory.** Florence-2 (image captioning + OCR) and Jina v3 embeddings run on the integrated GPU via Metal/MPS, and a local LLM (`llama3.1:8b` or `gemma4:e4b`) fits comfortably alongside without swapping.
+**Recommended for Mac: Apple Silicon M4 Pro with 24 GB unified memory.** Florence-2 (image captioning + OCR) and Jina v3 embeddings run on the integrated GPU via Metal/MPS, and a local LLM (`gemma4:12b`) fits comfortably alongside without swapping.
 
-**Workable but tight: 16 GB unified memory (M-series base).** The full local stack — Florence-2 + Jina embedder + an 8B Ollama model — totals ~20 GB resident, so the OS will swap during image ingestion or generation. Either accept the slowdown or offload generation to a cloud provider (Claude / OpenAI / OpenRouter), which removes the LLM's ~5–10 GB footprint.
+**Workable but tight: 16 GB unified memory (M-series base).** The full local stack — Florence-2 + Jina embedder + the default 12B Ollama model — totals ~20 GB resident, so the OS will swap during image ingestion or generation. Either accept the slowdown or offload generation to a cloud provider (Claude / OpenAI / OpenRouter), which removes the LLM's ~5–10 GB footprint.
 
 **Not recommended: AMD/Intel x64 CPU-only.** Without a GPU, Florence-2 image ingestion runs into the minutes per image and local embeddings drag PDF ingestion to a crawl. The app will still run, but the experience is poor enough that you're better off either adding a GPU or running the whole pipeline on a cloud LLM/embedding provider.
 
@@ -190,8 +189,7 @@ python run_cli.py          # CLI mode
 | OS + FastAPI + LanceDB | ~2–3 GB |
 | Jina v3 embeddings (local) | ~600 MB |
 | Florence-2-large (image ingest) | ~2.5 GB |
-| Ollama llama3.1:8b Q4 | ~4.7 GB |
-| Ollama gemma4:e4b Q4 | ~7–8 GB |
+| Ollama gemma4:12b Q4 (default) | ~8 GB + context |
 
 </details>
 
@@ -304,7 +302,7 @@ Image and PDF ingestion can stall on the LLM escalation step (the OllamaClassifi
 | Switch scanner model to a smaller LLM (e.g. `llama3.2:3b`) | LLM call 3–5× faster (~5–10 s vs ~30 s) | Need `ollama pull llama3.2:3b` first; less accurate classifier |
 | Tighten the 30 s timeout in `OllamaClassifierBackend.scan` | Caps the worst-case stall | Slow real classifications get cut off and skipped (fail-open) |
 
-These are particularly worth doing on a 16 GB Apple Silicon box, where the scanner LLM (`llama3.1:8b`, ~5 GB) competes with Florence-2 (~2.5 GB) and the Jina embedder for unified memory.
+These are particularly worth doing on a 16 GB Apple Silicon box, where the scanner LLM (the draft model, `gemma4:12b` by default, ~8 GB) competes with Florence-2 (~2.5 GB) and the Jina embedder for unified memory.
 
 </details>
 
@@ -375,8 +373,8 @@ PaperMill/
 | Setting | Default | Description |
 |---|---|---|
 | `LLM_PROVIDER` | `ollama` | `ollama`, `lmstudio`, `claude`, `openai`, or `openrouter`. All provider settings below are also editable at runtime in **Settings → Language Models (LLM)** — the page shows only the fields for whichever provider is selected — and env vars are just the fallback when a setting hasn't been saved yet |
-| `OLLAMA_DRAFT_MODEL` | `llama3.1:latest` | Ollama model for drafting and chat |
-| `OLLAMA_POLISH_MODEL` | `gemma4:e4b` | Ollama model for rewriting |
+| `OLLAMA_DRAFT_MODEL` | `gemma4:12b` | Ollama model for drafting and chat |
+| `OLLAMA_POLISH_MODEL` | `gemma4:12b` | Ollama model for rewriting |
 | `OLLAMA_CONTEXT_TOKENS` | `32768` | Context size sent to Ollama (`num_ctx`) and used to fit prompts. Larger values use more VRAM. `0` lets the Ollama server decide |
 | `OLLAMA_THINKING` | `1` | `0` stops thinking models on Ollama from reasoning before they answer |
 | `LMSTUDIO_URL` | `http://localhost:1234/v1` | Any OpenAI-compatible local server — LM Studio, llama-server, etc. |

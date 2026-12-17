@@ -119,7 +119,7 @@ pip install -r requirements.txt
 
 **Ollama (default):**
 ```bash
-ollama pull llama3.1
+ollama pull gemma4:12b
 ```
 
 **Claude (alternative):**

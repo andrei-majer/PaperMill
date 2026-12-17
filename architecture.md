@@ -70,7 +70,7 @@ When using **Ollama**, everything stays local — no data leaves your machine at
 
 | Provider | Draft Model | Polish Model | Data Location |
 |---|---|---|---|
-| Ollama (default) | llama3.1:latest | gemma4:e4b | 100% local |
+| Ollama (default) | gemma4:12b | gemma4:12b | 100% local |
 | Claude | claude-sonnet-4-6 | claude-opus-4-7 | Chunks sent to Anthropic API |
 | OpenAI | gpt-5.4-mini | gpt-5.5 | Chunks sent to OpenAI API |
 | OpenRouter | gemini-2.5-flash-preview | gemini-2.5-pro-preview | Chunks sent via OpenRouter API |

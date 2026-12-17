@@ -101,7 +101,7 @@ def _reload_settings() -> None:
     LMSTUDIO_POLISH_MODEL = _user_settings.get("lmstudio_polish_model", os.environ.get("LMSTUDIO_POLISH_MODEL", ""))
     LMSTUDIO_CONTEXT_TOKENS = int(_user_settings.get("lmstudio_context_tokens", os.environ.get("LMSTUDIO_CONTEXT_TOKENS", 0)) or 0)
     OLLAMA_URL = _user_settings.get("ollama_url", os.environ.get("OLLAMA_URL", "http://localhost:11434"))
-    OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest"))
+    OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "gemma4:12b"))
     OLLAMA_POLISH_MODEL = _user_settings.get("ollama_polish_model", os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b"))
     OLLAMA_CONTEXT_TOKENS = int(_user_settings.get("ollama_context_tokens", os.environ.get("OLLAMA_CONTEXT_TOKENS", 32768)) or 0)
     OLLAMA_THINKING = _user_settings.get("ollama_thinking", os.environ.get("OLLAMA_THINKING", "1").lower() not in ("0", "false", "no"))
@@ -173,7 +173,7 @@ CLAUDE_POLISH_MODEL = "claude-opus-4-7"
 
 # ── Ollama ────────────────────────────────────────────────────────────────
 OLLAMA_URL = _user_settings.get("ollama_url", os.environ.get("OLLAMA_URL", "http://localhost:11434"))
-OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest"))
+OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "gemma4:12b"))
 OLLAMA_POLISH_MODEL = _user_settings.get("ollama_polish_model", os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b"))
 # Sent to Ollama as num_ctx, and the limit prompts are fitted to. Without num_ctx the
 # server picks a size from its VRAM and silently cuts longer prompts. 0 = don't send it.
