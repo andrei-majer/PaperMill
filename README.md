@@ -378,6 +378,7 @@ PaperMill/
 | `OLLAMA_DRAFT_MODEL` | `llama3.1:latest` | Ollama model for drafting and chat |
 | `OLLAMA_POLISH_MODEL` | `gemma4:e4b` | Ollama model for rewriting |
 | `OLLAMA_CONTEXT_TOKENS` | `32768` | Context size sent to Ollama (`num_ctx`) and used to fit prompts. Larger values use more VRAM. `0` lets the Ollama server decide |
+| `OLLAMA_THINKING` | `1` | `0` stops thinking models on Ollama from reasoning before they answer |
 | `LMSTUDIO_URL` | `http://localhost:1234/v1` | Any OpenAI-compatible local server — LM Studio, llama-server, etc. |
 | `LMSTUDIO_CONTEXT_TOKENS` | `0` (unset) | The server's real context size (e.g. llama-server's `-c`). Unset falls back to `MAX_CONTEXT_TOKENS`, which is sized for cloud models and can silently overflow a smaller local context |
 | `OPENAI_BASE_URL` | *(empty)* | Override OpenAI base URL — point at any OpenAI-compatible API (e.g. `https://api.deepseek.com/v1` for DeepSeek V4; same key/model vars, no code changes) |

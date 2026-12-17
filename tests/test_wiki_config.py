@@ -78,6 +78,15 @@ def test_ollama_context_tokens_round_trip_and_default(isolated_settings, monkeyp
     assert config.OLLAMA_CONTEXT_TOKENS == 0
 
 
+def test_ollama_thinking_round_trip_and_default(isolated_settings, monkeypatch):
+    monkeypatch.delenv("OLLAMA_THINKING", raising=False)
+    config = isolated_settings
+    config._reload_settings()
+    assert config.OLLAMA_THINKING is True
+    config.save_settings({"ollama_thinking": False})
+    assert config.OLLAMA_THINKING is False
+
+
 def test_ollama_and_openrouter_settings_reload_round_trip(isolated_settings):
     config = isolated_settings
     config.save_settings({

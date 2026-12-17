@@ -22,7 +22,7 @@ _CONFIG_BACKED_KEYS = (
     "llm_provider", "embedding_provider",
     "openai_base_url", "openai_draft_model", "openai_polish_model",
     "lmstudio_url", "lmstudio_draft_model", "lmstudio_polish_model", "lmstudio_context_tokens",
-    "ollama_url", "ollama_draft_model", "ollama_polish_model", "ollama_context_tokens",
+    "ollama_url", "ollama_draft_model", "ollama_polish_model", "ollama_context_tokens", "ollama_thinking",
     "openrouter_draft_model", "openrouter_polish_model",
 )
 

@@ -27,6 +27,7 @@ def sent(monkeypatch):
     monkeypatch.setattr(generation.urllib.request, "urlopen", fake_urlopen)
     monkeypatch.setattr(config, "LLM_PROVIDER", "ollama")
     monkeypatch.setattr(config, "OLLAMA_CONTEXT_TOKENS", 16384)
+    monkeypatch.setattr(config, "OLLAMA_THINKING", True)
     return bodies
 
 
@@ -48,6 +49,13 @@ def test_stream_sends_context_size(sent):
     list(generation._generate_stream("m", "sys", MSGS, max_tokens=100))
     assert sent[0]["options"] == {"num_predict": 100, "num_ctx": 16384}
     assert "think" not in sent[0]
+
+
+def test_thinking_setting_off_applies_to_every_call(sent, monkeypatch):
+    monkeypatch.setattr(config, "OLLAMA_THINKING", False)
+    generation._generate("m", "sys", MSGS)
+    list(generation._generate_stream("m", "sys", MSGS))
+    assert [b["think"] for b in sent] == [False, False]
 
 
 def test_zero_context_leaves_the_size_to_the_server(sent, monkeypatch):

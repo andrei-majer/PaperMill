@@ -323,7 +323,7 @@ def _generate_ollama(
         "stream": False,
         "options": ollama_options(max_tokens),
     }
-    if disable_thinking:
+    if disable_thinking or not config.OLLAMA_THINKING:
         # Safe for every model: llama3.1, which cannot think, accepts it (verified).
         body["think"] = False
     payload = json.dumps(body).encode("utf-8")
@@ -638,11 +638,14 @@ class _ActivityReporter:
 
 
 def _stream_ollama(model, system, messages, max_tokens, stats=None, on_activity=None) -> Iterator[str]:
-    payload = json.dumps({
+    body = {
         "model": model, "stream": True,
         "messages": [{"role": "system", "content": system}] + messages,
         "options": ollama_options(max_tokens),
-    }).encode()
+    }
+    if not config.OLLAMA_THINKING:
+        body["think"] = False
+    payload = json.dumps(body).encode()
     url = config.OLLAMA_URL.rstrip("/") + "/api/chat"
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
     activity = _ActivityReporter(on_activity, stats)

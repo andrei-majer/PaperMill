@@ -67,7 +67,7 @@ def _reload_settings() -> None:
     global LLM_PROVIDER, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
     global OPENAI_BASE_URL, OPENAI_DRAFT_MODEL, OPENAI_POLISH_MODEL
     global LMSTUDIO_URL, LMSTUDIO_DRAFT_MODEL, LMSTUDIO_POLISH_MODEL, LMSTUDIO_CONTEXT_TOKENS
-    global OLLAMA_URL, OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL, OLLAMA_CONTEXT_TOKENS
+    global OLLAMA_URL, OLLAMA_DRAFT_MODEL, OLLAMA_POLISH_MODEL, OLLAMA_CONTEXT_TOKENS, OLLAMA_THINKING
     global OPENROUTER_DRAFT_MODEL, OPENROUTER_POLISH_MODEL
     global WIKI_AUTO_COMPILE, WIKI_COMPILE_MODEL_ROLE, WIKI_MIN_SOURCES, WIKI_FOCUS
     global API_HOST, API_PORT, API_TOKEN
@@ -104,6 +104,7 @@ def _reload_settings() -> None:
     OLLAMA_DRAFT_MODEL = _user_settings.get("ollama_draft_model", os.environ.get("OLLAMA_DRAFT_MODEL", "llama3.1:latest"))
     OLLAMA_POLISH_MODEL = _user_settings.get("ollama_polish_model", os.environ.get("OLLAMA_POLISH_MODEL", "gemma4:12b"))
     OLLAMA_CONTEXT_TOKENS = int(_user_settings.get("ollama_context_tokens", os.environ.get("OLLAMA_CONTEXT_TOKENS", 32768)) or 0)
+    OLLAMA_THINKING = _user_settings.get("ollama_thinking", os.environ.get("OLLAMA_THINKING", "1").lower() not in ("0", "false", "no"))
     OPENROUTER_DRAFT_MODEL = _user_settings.get("openrouter_draft_model", os.environ.get("OPENROUTER_DRAFT_MODEL", "google/gemini-2.5-flash-preview"))
     OPENROUTER_POLISH_MODEL = _user_settings.get("openrouter_polish_model", os.environ.get("OPENROUTER_POLISH_MODEL", "google/gemini-2.5-pro-preview"))
     WIKI_AUTO_COMPILE = _user_settings.get("wiki_auto_compile", False)
@@ -177,6 +178,8 @@ OLLAMA_POLISH_MODEL = _user_settings.get("ollama_polish_model", os.environ.get("
 # Sent to Ollama as num_ctx, and the limit prompts are fitted to. Without num_ctx the
 # server picks a size from its VRAM and silently cuts longer prompts. 0 = don't send it.
 OLLAMA_CONTEXT_TOKENS = int(_user_settings.get("ollama_context_tokens", os.environ.get("OLLAMA_CONTEXT_TOKENS", 32768)) or 0)
+# False = never think on Ollama. True = thinking models decide, except in calls that disable it.
+OLLAMA_THINKING = _user_settings.get("ollama_thinking", os.environ.get("OLLAMA_THINKING", "1").lower() not in ("0", "false", "no"))
 
 # ── LM Studio (any OpenAI-compatible local server, e.g. llama-server) ─────
 LMSTUDIO_URL = _user_settings.get("lmstudio_url", os.environ.get("LMSTUDIO_URL", "http://localhost:1234/v1"))
